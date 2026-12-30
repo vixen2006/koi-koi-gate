@@ -3,14 +3,16 @@
   "$id": "https://koikoi.local/schemas/challenge-state.json",
   "title": "Challenge state",
   "type": "object",
-  "required": ["id", "status", "round", "roundCount", "expiresAt", "seed"],
+  "required": ["id", "status", "round", "roundCount", "expiresAt", "seed", "roundStartedAt", "attemptsUsed"],
   "additionalProperties": false,
   "properties": {
     "id": {"type": "string", "format": "uuid"},
     "status": {"type": "string", "enum": ["ACTIVE", "SOLVED", "EXPIRED", "USED"]},
-    "round": {"type": "integer", "minimum": 1},
+    "round": {"type": "integer", "minimum": 1, "maximum": 3},
     "roundCount": {"type": "integer", "enum": [2, 3]},
     "expiresAt": {"type": "string", "format": "date-time"},
-    "seed": {"type": "integer", "minimum": 0}
+    "seed": {"type": "integer", "minimum": 0},
+    "roundStartedAt": {"type": "string", "format": "date-time"},
+    "attemptsUsed": {"type": "integer", "minimum": 0, "maximum": 3}
   }
 }

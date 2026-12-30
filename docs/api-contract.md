@@ -30,7 +30,9 @@ The challenge ID is opaque and should not be accepted outside the gateway. The r
   "round": 1,
   "roundCount": 3,
   "expiresAt": "2026-12-30T15:04:15Z",
-  "seed": 814329
+  "seed": 814329,
+  "roundStartedAt": "2026-12-30T15:04:00Z",
+  "attemptsUsed": 0
 }
 ```
 
@@ -50,6 +52,7 @@ Raw pointer events are submitted as an array:
 
 ```json
 {
+  "round": 1,
   "pointerType": "mouse",
   "events": [
     {"t": 0, "x": 120, "y": 248, "type": "pointerdown", "pointerType": "mouse"},
@@ -66,12 +69,15 @@ Successful response:
 ```json
 {
   "solved": true,
+  "complete": false,
   "round": 1,
   "roundsRemaining": 2,
-  "botScore": 0.61,
-  "reasons": ["High hesitation", "Straight drag path", "Low correction count"]
+  "attemptsRemaining": 3,
+  "roundStartedAt": "2026-12-30T15:04:02Z"
 }
 ```
+
+An incorrect but valid replay returns `200` with `solved: false` and the reduced `attemptsRemaining`. Each round allows three attempts; exhausting them returns `429` and marks the challenge used.
 
 Final successful response:
 
@@ -81,14 +87,12 @@ Final successful response:
   "complete": true,
   "round": 3,
   "roundsRemaining": 0,
-  "botScore": 0.52,
-  "reasons": ["Low speed variation", "Straight drag path", "Short reaction time"],
-  "token": "<JWT>",
-  "expiresIn": 600
+  "attemptsRemaining": 0,
+  "roundStartedAt": "2026-12-30T15:04:02Z"
 }
 ```
 
-The pass token is returned in JSON and must also be sent to protected browser requests as:
+The verifier currently validates and advances rounds but does not issue pass tokens or ML scores. Those are added by later stages. The planned pass token will be returned in JSON and sent to protected browser requests as:
 
 ```http
 X-KoiKoi-Token: <JWT>

@@ -8,6 +8,8 @@ interface ChallengeState {
   roundCount: number;
   expiresAt: string;
   seed: number;
+  roundStartedAt: string;
+  attemptsUsed: number;
 }
 
 type PointerKind = "mouse" | "touch" | "pen";
@@ -19,6 +21,15 @@ interface RecordedPointerEvent {
   y: number;
   type: PointerEventKind;
   pointerType: PointerKind;
+}
+
+interface SolveResponse {
+  solved: boolean;
+  complete: boolean;
+  round: number;
+  roundsRemaining: number;
+  attemptsRemaining: number;
+  roundStartedAt: string;
 }
 
 const LOGICAL_WIDTH = 960;
@@ -49,12 +60,14 @@ let targetMonth = 0;
 let targetArtVariant = 0;
 let challenge: ChallengeState | null = null;
 let roundStartedAt = 0;
-let lastFrameAt = 0;
 let activeCard: FlowerCard | null = null;
 let activePointerId: number | null = null;
 let events: RecordedPointerEvent[] = [];
 let roundComplete = false;
 let roundExpired = false;
+let submitting = false;
+let roundEndMessage = "Time is up";
+let roundEndTimerLabel = "TIME EXPIRED";
 
 canvas.addEventListener("pointerdown", onPointerDown);
 canvas.addEventListener("pointermove", onPointerMove);
@@ -94,6 +107,10 @@ async function loadChallenge(id: string): Promise<void> {
       !Number.isInteger(state.round) ||
       !Number.isInteger(state.roundCount) ||
       !Number.isFinite(Date.parse(state.expiresAt)) ||
+      !Number.isFinite(Date.parse(state.roundStartedAt)) ||
+      !Number.isInteger(state.attemptsUsed) ||
+      state.attemptsUsed < 0 ||
+      state.attemptsUsed > 3 ||
       state.round < 1 ||
       state.round > state.roundCount ||
       (state.roundCount !== 2 && state.roundCount !== 3)
@@ -106,11 +123,13 @@ async function loadChallenge(id: string): Promise<void> {
     cards = puzzle.cards;
     targetMonth = puzzle.targetMonth;
     targetArtVariant = puzzle.targetArtVariant;
-    roundStartedAt = performance.now();
-    lastFrameAt = roundStartedAt;
+    const serverElapsed = Math.max(0, Date.now() - Date.parse(state.roundStartedAt));
+    roundStartedAt = performance.now() - serverElapsed;
     roundLabel.textContent = `ROUND ${state.round} OF ${state.roundCount}`;
     loadingOverlay.hidden = true;
-    statusLabel.textContent = "Drag the matching flower card into the target space.";
+    const attemptsRemaining = 3 - state.attemptsUsed;
+    statusLabel.textContent =
+      `Drag the matching flower card into the target space. ${attemptsRemaining} attempt${attemptsRemaining === 1 ? "" : "s"} remaining.`;
     resizeCanvas();
     requestAnimationFrame(drawFrame);
   } catch (error) {
@@ -125,39 +144,39 @@ function drawFrame(now: number): void {
     statusLabel.textContent = "Time expired. Start again from the protected page for a new challenge.";
   }
 
-  const deltaSeconds = Math.min((now - lastFrameAt) / 1000, 0.05);
-  lastFrameAt = now;
-  updateCards(deltaSeconds);
+  updateCards(Math.max(0, elapsed) / 1000);
   drawScene();
 
   const seconds = Math.max(0, Math.ceil((ROUND_LIMIT_MS - elapsed) / 1000));
-  timerLabel.textContent = roundExpired ? "TIME EXPIRED" : `${seconds} SECONDS`;
+  timerLabel.textContent = roundComplete
+    ? "VERIFIED"
+    : roundExpired
+      ? roundEndTimerLabel
+      : `${seconds} SECONDS`;
   if (!roundComplete && !roundExpired) {
     requestAnimationFrame(drawFrame);
   }
 }
 
-function updateCards(deltaSeconds: number): void {
+function updateCards(elapsedSeconds: number): void {
   for (const card of cards) {
     if (card === activeCard) {
       continue;
     }
-    card.x += card.velocityX * deltaSeconds;
-    card.y += card.velocityY * deltaSeconds;
-
-    const minX = card.homeX - 28;
-    const maxX = card.homeX + 28;
-    const minY = card.homeY - 18;
-    const maxY = card.homeY + 18;
-    if (card.x < minX || card.x > maxX) {
-      card.velocityX *= -1;
-      card.x = Math.min(maxX, Math.max(minX, card.x));
-    }
-    if (card.y < minY || card.y > maxY) {
-      card.velocityY *= -1;
-      card.y = Math.min(maxY, Math.max(minY, card.y));
-    }
+    card.x = reflectedPosition(card.homeX, card.homeVelocityX, elapsedSeconds, 28);
+    card.y = reflectedPosition(card.homeY, card.homeVelocityY, elapsedSeconds, 18);
   }
+}
+
+function reflectedPosition(home: number, velocity: number, elapsedSeconds: number, range: number): number {
+  const period = range * 2;
+  let phase = (range + velocity * elapsedSeconds) % period;
+  if (phase < 0) {
+    phase += period;
+  }
+  return phase <= range
+    ? home - range + phase
+    : home + range - (phase - range);
 }
 
 function drawScene(): void {
@@ -418,10 +437,10 @@ function drawRoundComplete(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = "#c3e19c";
   ctx.textAlign = "center";
   ctx.font = "600 30px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText("Match selected", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 8);
+  ctx.fillText("Challenge verified", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 8);
   ctx.fillStyle = "#c1c9bd";
   ctx.font = "14px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText("Your drag was recorded for server verification.", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 24);
+  ctx.fillText("Your pointer replay passed server verification.", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 24);
   ctx.restore();
 }
 
@@ -432,7 +451,7 @@ function drawRoundExpired(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = "#f0d18d";
   ctx.textAlign = "center";
   ctx.font = "600 28px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText("Time is up", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2);
+  ctx.fillText(roundEndMessage, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2);
   ctx.restore();
 }
 
@@ -454,8 +473,6 @@ function onPointerDown(event: PointerEvent): void {
 
   activeCard = card;
   activePointerId = event.pointerId;
-  card.velocityX = 0;
-  card.velocityY = 0;
   canvas.setPointerCapture(event.pointerId);
   recordPointerEvent(event, "pointerdown", kind);
   statusLabel.textContent = "Drag the card into the outlined target.";
@@ -490,41 +507,30 @@ function onPointerUp(event: PointerEvent): void {
     roundExpired = true;
     card.x = card.homeX;
     card.y = card.homeY;
-    card.velocityX = card.homeVelocityX;
-    card.velocityY = card.homeVelocityY;
     activeCard = null;
     activePointerId = null;
     statusLabel.textContent = "Time expired. Start again from the protected page for a new challenge.";
     return;
   }
   const kind = normalizePointerType(event.pointerType);
-  if (kind) {
-    recordPointerEvent(event, "pointerup", kind);
+  if (!kind) {
+    statusLabel.textContent = "This pointer type is not supported.";
+    roundExpired = true;
+    roundEndMessage = "Move not supported";
+    roundEndTimerLabel = "VERIFY FAILED";
+    activeCard = null;
+    activePointerId = null;
+    drawScene();
+    return;
   }
-  const point = toLogicalPoint(event);
-  const droppedOnTarget =
-    point.x >= TARGET.x &&
-    point.x <= TARGET.x + TARGET.width &&
-    point.y >= TARGET.y &&
-    point.y <= TARGET.y + TARGET.height;
-
-  if (droppedOnTarget && card.month === targetMonth) {
-    roundComplete = true;
-    statusLabel.textContent =
-      `Matching ${(MONTHS[card.month] ?? "flower").toLowerCase()} card selected. ${events.length} pointer events recorded.`;
-  } else {
-    card.x = card.homeX;
-    card.y = card.homeY;
-    card.velocityX = card.homeVelocityX;
-    card.velocityY = card.homeVelocityY;
-    statusLabel.textContent = droppedOnTarget
-      ? "Not the matching month. Try another drifting card."
-      : "Drop the card inside the outlined target.";
-  }
+  recordPointerEvent(event, "pointerup", kind);
+  card.x = card.homeX;
+  card.y = card.homeY;
   activeCard = null;
   activePointerId = null;
-  eventCount.textContent = String(events.length);
+  statusLabel.textContent = "Checking your move with the gateway…";
   event.preventDefault();
+  void submitAttempt();
 }
 
 function onPointerCancel(event: PointerEvent): void {
@@ -537,13 +543,107 @@ function onPointerCancel(event: PointerEvent): void {
   }
   activeCard.x = activeCard.homeX;
   activeCard.y = activeCard.homeY;
-  activeCard.velocityX = activeCard.homeVelocityX;
-  activeCard.velocityY = activeCard.homeVelocityY;
   activeCard = null;
   activePointerId = null;
   eventCount.textContent = String(events.length);
   if (!roundExpired) {
-    statusLabel.textContent = "Drag cancelled. Try again.";
+    statusLabel.textContent = "Checking the cancelled drag…";
+    void submitAttempt();
+  }
+}
+
+async function submitAttempt(): Promise<void> {
+  const firstEvent = events[0];
+  if (!challenge || submitting || events.length < 2 || !firstEvent) {
+    return;
+  }
+  submitting = true;
+  const submittedRound = challenge.round;
+  const submittedEvents = events;
+  const pointerType = firstEvent.pointerType;
+  try {
+    const response = await fetch(`/_koi/challenges/${encodeURIComponent(challenge.id)}/solve`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        round: submittedRound,
+        pointerType,
+        events: submittedEvents,
+      }),
+      cache: "no-store",
+    });
+    if (response.status !== 200 && response.status !== 429) {
+      throw new Error(`Gateway could not verify the move (HTTP ${response.status}). Start a new challenge.`);
+    }
+
+    const result = (await response.json()) as SolveResponse;
+    if (
+      typeof result.solved !== "boolean" ||
+      typeof result.complete !== "boolean" ||
+      result.round !== submittedRound ||
+      result.complete !== (result.solved && submittedRound === challenge.roundCount) ||
+      !Number.isInteger(result.roundsRemaining) ||
+      result.roundsRemaining < 0 ||
+      result.roundsRemaining > challenge.roundCount ||
+      result.roundsRemaining !==
+        challenge.roundCount - submittedRound + (result.solved ? 0 : 1) ||
+      !Number.isInteger(result.attemptsRemaining) ||
+      result.attemptsRemaining < 0 ||
+      result.attemptsRemaining > 3 ||
+      (result.solved && result.attemptsRemaining !== (result.complete ? 0 : 3)) ||
+      (response.status === 429 && (result.solved || result.attemptsRemaining !== 0)) ||
+      !Number.isFinite(Date.parse(result.roundStartedAt))
+    ) {
+      throw new Error("The gateway returned an invalid verification result.");
+    }
+    events = [];
+    eventCount.textContent = "0";
+    const serverElapsed = Math.max(0, Date.now() - Date.parse(result.roundStartedAt));
+    roundStartedAt = performance.now() - serverElapsed;
+
+    if (response.status === 429 || result.attemptsRemaining === 0 && !result.solved) {
+      roundExpired = true;
+      roundEndMessage = "Attempts exhausted";
+      roundEndTimerLabel = "ATTEMPTS USED";
+      statusLabel.textContent = "No attempts remain. Start a new challenge from the protected page.";
+      drawScene();
+      return;
+    }
+
+    if (!result.solved) {
+      statusLabel.textContent =
+        `Not verified. ${result.attemptsRemaining} attempt${result.attemptsRemaining === 1 ? "" : "s"} remaining.`;
+      return;
+    }
+
+    if (result.complete) {
+      roundComplete = true;
+      timerLabel.textContent = "VERIFIED";
+      statusLabel.textContent = "The gateway verified all challenge rounds.";
+      drawScene();
+      return;
+    }
+
+    challenge.round = submittedRound + 1;
+    const puzzle = createPuzzle(challenge.seed, challenge.round);
+    cards = puzzle.cards;
+    targetMonth = puzzle.targetMonth;
+    targetArtVariant = puzzle.targetArtVariant;
+    roundLabel.textContent = `ROUND ${challenge.round} OF ${challenge.roundCount}`;
+    timerLabel.textContent = `${ROUND_LIMIT_MS / 1000} SECONDS`;
+    statusLabel.textContent = `Round ${submittedRound} verified. Continue with the next flower.`;
+    drawScene();
+  } catch (error) {
+    roundExpired = true;
+    roundEndMessage = "Verification failed";
+    roundEndTimerLabel = "VERIFY FAILED";
+    statusLabel.textContent = error instanceof Error ? error.message : "Could not verify this move.";
+    drawScene();
+  } finally {
+    submitting = false;
   }
 }
 
@@ -618,7 +718,7 @@ function normalizePointerType(value: string): PointerKind | null {
 }
 
 function canPlay(): boolean {
-  if (!challenge || roundComplete || roundExpired) {
+  if (!challenge || roundComplete || roundExpired || submitting) {
     return false;
   }
   if (performance.now() - roundStartedAt >= ROUND_LIMIT_MS) {

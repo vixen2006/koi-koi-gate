@@ -21,8 +21,6 @@ export interface FlowerCard {
   y: number;
   homeX: number;
   homeY: number;
-  velocityX: number;
-  velocityY: number;
   homeVelocityX: number;
   homeVelocityY: number;
 }
@@ -72,8 +70,6 @@ export function createPuzzle(seed: number, round: number): PuzzleRound {
       y: home.y,
       homeX: home.x,
       homeY: home.y,
-      velocityX,
-      velocityY,
       homeVelocityX: velocityX,
       homeVelocityY: velocityY,
     };

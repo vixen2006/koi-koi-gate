@@ -2,6 +2,7 @@ package dev.koikoi.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,6 +27,10 @@ import dev.koikoi.gateway.challenge.ChallengeResponse;
 import dev.koikoi.gateway.challenge.ChallengeService;
 import dev.koikoi.gateway.challenge.ChallengeState;
 import dev.koikoi.gateway.challenge.ChallengeStatus;
+import dev.koikoi.gateway.challenge.PointerEvent;
+import dev.koikoi.gateway.challenge.SolveOutcome;
+import dev.koikoi.gateway.challenge.SolveRequest;
+import dev.koikoi.gateway.challenge.SolveResponse;
 import dev.koikoi.gateway.traffic.RedisTrafficRecorder;
 import dev.koikoi.gateway.traffic.TrafficEvent;
 import dev.koikoi.gateway.traffic.TrafficScope;
@@ -126,7 +131,9 @@ class GatewayRoutingTest {
                 1,
                 3,
                 Instant.now().plusSeconds(600),
-                814329);
+                814329,
+                Instant.now(),
+                0);
         when(challengeService.find(challengeId)).thenReturn(Mono.just(activeState));
 
         webTestClient.get()
@@ -137,7 +144,9 @@ class GatewayRoutingTest {
                 .jsonPath("$.id").isEqualTo(challengeId)
                 .jsonPath("$.status").isEqualTo("ACTIVE")
                 .jsonPath("$.roundCount").isEqualTo(3)
-                .jsonPath("$.seed").isEqualTo(814329);
+                .jsonPath("$.seed").isEqualTo(814329)
+                .jsonPath("$.attemptsUsed").isEqualTo(0)
+                .jsonPath("$.roundStartedAt").exists();
 
         ChallengeState expiredState = new ChallengeState(
                 challengeId,
@@ -145,13 +154,43 @@ class GatewayRoutingTest {
                 1,
                 3,
                 Instant.now().minusSeconds(1),
-                814329);
+                814329,
+                Instant.now().minusSeconds(1),
+                0);
         when(challengeService.find(challengeId)).thenReturn(Mono.just(expiredState));
 
         webTestClient.get()
                 .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId)
                 .exchange()
                 .expectStatus().isEqualTo(410);
+    }
+
+    @Test
+    void submitsPointerReplayForServerVerification() {
+        String challengeId = "42a6b5d2-2d8e-4e77-9bf5-4f36f6e8c122";
+        SolveRequest request = new SolveRequest(
+                1,
+                "mouse",
+                List.of(
+                        new PointerEvent(0, 500.0, 172.0, "pointerdown", "mouse"),
+                        new PointerEvent(500, 208.0, 342.0, "pointerup", "mouse")));
+        when(challengeService.solve(anyString(), any(SolveRequest.class)))
+                .thenReturn(Mono.just(new SolveOutcome(
+                        new SolveResponse(true, false, 1, 2, 3, Instant.now()),
+                        org.springframework.http.HttpStatus.OK)));
+
+        webTestClient.post()
+                .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId + "/solve")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.solved").isEqualTo(true)
+                .jsonPath("$.complete").isEqualTo(false)
+                .jsonPath("$.round").isEqualTo(1)
+                .jsonPath("$.roundsRemaining").isEqualTo(2)
+                .jsonPath("$.attemptsRemaining").isEqualTo(3);
     }
 
     @Test

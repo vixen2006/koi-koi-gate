@@ -3,9 +3,10 @@
   "$id": "https://koikoi.local/schemas/pointer-events.json",
   "title": "Raw pointer events",
   "type": "object",
-  "required": ["pointerType", "events"],
+  "required": ["round", "pointerType", "events"],
   "additionalProperties": false,
   "properties": {
+    "round": {"type": "integer", "minimum": 1, "maximum": 3},
     "pointerType": {"type": "string", "enum": ["mouse", "touch", "pen"]},
     "events": {
       "type": "array",

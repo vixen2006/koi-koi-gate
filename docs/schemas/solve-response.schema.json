@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://koikoi.local/schemas/solve-response.json",
+  "title": "Challenge solve response",
+  "type": "object",
+  "required": ["solved", "complete", "round", "roundsRemaining", "attemptsRemaining", "roundStartedAt"],
+  "additionalProperties": false,
+  "properties": {
+    "solved": {"type": "boolean"},
+    "complete": {"type": "boolean"},
+    "round": {"type": "integer", "minimum": 1, "maximum": 3},
+    "roundsRemaining": {"type": "integer", "minimum": 0, "maximum": 3},
+    "attemptsRemaining": {"type": "integer", "minimum": 0, "maximum": 3},
+    "roundStartedAt": {"type": "string", "format": "date-time"}
+  }
+}

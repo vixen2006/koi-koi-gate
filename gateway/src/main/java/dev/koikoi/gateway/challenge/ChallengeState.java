@@ -9,7 +9,9 @@ public record ChallengeState(
         int round,
         int roundCount,
         Instant expiresAt,
-        int seed) {
+        int seed,
+        Instant roundStartedAt,
+        int attemptsUsed) {
 
     public ChallengeState {
         try {
@@ -17,11 +19,14 @@ public record ChallengeState(
         } catch (IllegalArgumentException | NullPointerException exception) {
             throw new IllegalArgumentException("Challenge ID must be a UUID", exception);
         }
-        if (status == null || round != 1 || (roundCount != 2 && roundCount != 3)) {
-            throw new IllegalArgumentException("Initial challenge state is invalid");
+        if (status == null
+                || round < 1
+                || (roundCount != 2 && roundCount != 3)
+                || round > roundCount) {
+            throw new IllegalArgumentException("Challenge state is invalid");
         }
-        if (expiresAt == null || seed < 0) {
-            throw new IllegalArgumentException("Challenge expiry and seed must be valid");
+        if (expiresAt == null || seed < 0 || attemptsUsed < 0) {
+            throw new IllegalArgumentException("Challenge expiry, seed, and attempts must be valid");
         }
     }
 }

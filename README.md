@@ -31,4 +31,11 @@ docker compose --env-file .env.example -f infra/docker-compose.yml up --build
 
 Then open `http://localhost:8080/api/v1/ping`. The gateway should return the demo API status and database readiness. The services are also available directly at `http://localhost:8081` (demo API), `http://localhost:8080/actuator/health` (gateway health), and `http://localhost:8081/actuator/health` (demo API health).
 
+The local mock API provides:
+
+- `POST /api/v1/auth/login` — accepts non-empty mock credentials and returns a short-lived demo session ID.
+- `POST /api/v1/otp/send` — validates an email address and returns a mock delivery acknowledgement; it does not send email.
+- `GET /api/v1/trains?from=Pune&to=Mumbai` — searches seeded fictional services and available seats.
+- `POST /api/v1/bookings` — reserves 1–6 seats atomically; returns `409 Conflict` if the requested seats are no longer available.
+
 Stop the services with `docker compose -f infra/docker-compose.yml down`; add `-v` only when you intend to remove the local Redis and PostgreSQL data.

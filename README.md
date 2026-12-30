@@ -38,4 +38,6 @@ The local mock API provides:
 - `GET /api/v1/trains?from=Pune&to=Mumbai` — searches seeded fictional services and available seats.
 - `POST /api/v1/bookings` — reserves 1–6 seats atomically; returns `409 Conflict` if the requested seats are no longer available.
 
+The gateway records request counts, timing gaps, path diversity, and header-presence signals in Redis with a 30-minute default TTL. Identity values and normalized paths are keyed with HMAC-SHA-256 before they are used as Redis keys or path fingerprints. Set `KOIKOI_COUNTER_HASH_SECRET` to a long random secret outside this local demo configuration. `X-Forwarded-For` is ignored unless the connecting proxy matches a CIDR in `KOIKOI_TRUSTED_PROXIES` (comma-separated).
+
 Stop the services with `docker compose -f infra/docker-compose.yml down`; add `-v` only when you intend to remove the local Redis and PostgreSQL data.

@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: koi-koi-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
 
 management:
   endpoints:
@@ -17,3 +21,7 @@ management:
 
 koikoi:
   demo-api-url: ${DEMO_API_URL:http://localhost:8081}
+  traffic:
+    counter-ttl-seconds: ${KOIKOI_COUNTER_TTL_SECONDS:1800}
+    hash-secret: ${KOIKOI_COUNTER_HASH_SECRET:}
+    trusted-proxies: ${KOIKOI_TRUSTED_PROXIES:}

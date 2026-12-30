@@ -9,6 +9,8 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +22,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import dev.koikoi.gateway.challenge.ChallengeResponse;
+import dev.koikoi.gateway.challenge.ChallengeService;
+import dev.koikoi.gateway.challenge.ChallengeState;
+import dev.koikoi.gateway.challenge.ChallengeStatus;
 import dev.koikoi.gateway.traffic.RedisTrafficRecorder;
 import dev.koikoi.gateway.traffic.TrafficEvent;
 import dev.koikoi.gateway.traffic.TrafficScope;
@@ -40,6 +46,9 @@ class GatewayRoutingTest {
 
     @MockitoBean
     private RedisTrafficRecorder trafficRecorder;
+
+    @MockitoBean
+    private ChallengeService challengeService;
 
     @BeforeEach
     void mockTrafficRecorder() {
@@ -73,6 +82,76 @@ class GatewayRoutingTest {
         var event = org.mockito.ArgumentCaptor.forClass(TrafficEvent.class);
         verify(trafficRecorder).record(event.capture());
         assertThat(event.getValue().clientIp()).isNotEqualTo("198.51.100.99");
+    }
+
+    @Test
+    void returnsContractCompatibleChallengeForSuspiciousApiRequest() {
+        TrafficSignals suspiciousSignals =
+                new TrafficSignals(10, 9, 100, 0, 1, 0, 0, 1, 100, 100, 0);
+        when(trafficRecorder.record(any()))
+                .thenReturn(Mono.just(new TrafficSnapshot(
+                        0,
+                        Map.of(TrafficScope.IP, suspiciousSignals))));
+        String challengeId = "42a6b5d2-2d8e-4e77-9bf5-4f36f6e8c122";
+        when(challengeService.issue(any(), org.mockito.ArgumentMatchers.eq(2)))
+                .thenReturn(Mono.just(new ChallengeResponse(
+                        challengeId,
+                        0.675,
+                        List.of(
+                                "Request timing is unusually regular",
+                                "Requests are arriving unusually quickly",
+                                "Browser language or user-agent headers are missing"),
+                        "/_koi/")));
+
+        webTestClient.get()
+                .uri("http://localhost:" + gatewayPort + "/api/v1/ping")
+                .exchange()
+                .expectStatus().isEqualTo(429)
+                .expectHeader().valueEquals("X-KoiKoi-Challenge", challengeId)
+                .expectHeader().contentTypeCompatibleWith(org.springframework.http.MediaType.APPLICATION_JSON)
+                .expectBody()
+                .jsonPath("$.challengeId").isEqualTo(challengeId)
+                .jsonPath("$.botScore").isEqualTo(0.675)
+                .jsonPath("$.reasons.length()").isEqualTo(3)
+                .jsonPath("$.game").isEqualTo("/_koi/")
+                .jsonPath("$.seed").doesNotExist();
+    }
+
+    @Test
+    void returnsActiveChallengeStateAndGoneForExpiredState() {
+        String challengeId = "42a6b5d2-2d8e-4e77-9bf5-4f36f6e8c122";
+        ChallengeState activeState = new ChallengeState(
+                challengeId,
+                ChallengeStatus.ACTIVE,
+                1,
+                3,
+                Instant.now().plusSeconds(600),
+                814329);
+        when(challengeService.find(challengeId)).thenReturn(Mono.just(activeState));
+
+        webTestClient.get()
+                .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.id").isEqualTo(challengeId)
+                .jsonPath("$.status").isEqualTo("ACTIVE")
+                .jsonPath("$.roundCount").isEqualTo(3)
+                .jsonPath("$.seed").isEqualTo(814329);
+
+        ChallengeState expiredState = new ChallengeState(
+                challengeId,
+                ChallengeStatus.ACTIVE,
+                1,
+                3,
+                Instant.now().minusSeconds(1),
+                814329);
+        when(challengeService.find(challengeId)).thenReturn(Mono.just(expiredState));
+
+        webTestClient.get()
+                .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId)
+                .exchange()
+                .expectStatus().isEqualTo(410);
     }
 
     private static HttpServer startUpstream() {

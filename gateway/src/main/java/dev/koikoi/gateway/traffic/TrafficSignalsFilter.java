@@ -1,14 +1,21 @@
 package dev.koikoi.gateway.traffic;
 
-import java.net.InetSocketAddress;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.koikoi.gateway.challenge.ChallengeResponse;
+import dev.koikoi.gateway.challenge.ChallengeService;
 import dev.koikoi.gateway.policy.EscalationPolicy;
 import dev.koikoi.gateway.policy.TrafficDecision;
+import dev.koikoi.gateway.policy.TrafficVerdict;
 import dev.koikoi.gateway.scoring.BotScore;
 import dev.koikoi.gateway.scoring.BotScoreService;
+import java.net.InetSocketAddress;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpCookie;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ServerWebExchange;
@@ -28,16 +35,22 @@ public class TrafficSignalsFilter implements GlobalFilter, Ordered {
     private final RedisTrafficRecorder trafficRecorder;
     private final BotScoreService botScoreService;
     private final EscalationPolicy escalationPolicy;
+    private final ChallengeService challengeService;
+    private final ObjectMapper objectMapper;
 
     public TrafficSignalsFilter(
             ClientIpResolver clientIpResolver,
             RedisTrafficRecorder trafficRecorder,
             BotScoreService botScoreService,
-            EscalationPolicy escalationPolicy) {
+            EscalationPolicy escalationPolicy,
+            ChallengeService challengeService,
+            ObjectMapper objectMapper) {
         this.clientIpResolver = clientIpResolver;
         this.trafficRecorder = trafficRecorder;
         this.botScoreService = botScoreService;
         this.escalationPolicy = escalationPolicy;
+        this.challengeService = challengeService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -76,6 +89,11 @@ public class TrafficSignalsFilter implements GlobalFilter, Ordered {
                     exchange.getAttributes().put(SNAPSHOT_ATTRIBUTE, snapshot);
                     exchange.getAttributes().put(BOT_SCORE_ATTRIBUTE, score);
                     exchange.getAttributes().put(TRAFFIC_DECISION_ATTRIBUTE, decision);
+                    if (isProtectedApiPath(request.getURI().getPath())
+                            && decision.verdict() == TrafficVerdict.CHALLENGE) {
+                        return challengeService.issue(score, decision.challengeRounds())
+                                .flatMap(challenge -> writeChallenge(exchange, challenge));
+                    }
                     return chain.filter(exchange);
                 });
     }
@@ -87,5 +105,27 @@ public class TrafficSignalsFilter implements GlobalFilter, Ordered {
 
     private static String boundedIdentity(String value) {
         return StringUtils.hasText(value) && value.length() <= 256 ? value : null;
+    }
+
+    private Mono<Void> writeChallenge(
+            ServerWebExchange exchange,
+            ChallengeResponse challenge) {
+        byte[] body;
+        try {
+            body = objectMapper.writeValueAsBytes(challenge);
+        } catch (JsonProcessingException exception) {
+            return Mono.error(new IllegalStateException("Could not serialize challenge response", exception));
+        }
+
+        var response = exchange.getResponse();
+        response.setStatusCode(HttpStatus.TOO_MANY_REQUESTS);
+        response.getHeaders().set("X-KoiKoi-Challenge", challenge.challengeId());
+        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        response.getHeaders().setCacheControl("no-store");
+        return response.writeWith(Mono.just(response.bufferFactory().wrap(body)));
+    }
+
+    private static boolean isProtectedApiPath(String path) {
+        return "/api/v1".equals(path) || path.startsWith("/api/v1/");
     }
 }

@@ -1,13 +1,15 @@
 package dev.koikoi.gateway.traffic;
 
 import java.net.InetSocketAddress;
+import dev.koikoi.gateway.scoring.BotScore;
+import dev.koikoi.gateway.scoring.BotScoreService;
+import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpCookie;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ServerWebExchange;
-import org.springframework.cloud.gateway.filter.GatewayFilterChain;
-import org.springframework.cloud.gateway.filter.GlobalFilter;
 import reactor.core.publisher.Mono;
 
 @Component
@@ -15,15 +17,20 @@ public class TrafficSignalsFilter implements GlobalFilter, Ordered {
 
     public static final String SNAPSHOT_ATTRIBUTE =
             TrafficSignalsFilter.class.getName() + ".snapshot";
+    public static final String BOT_SCORE_ATTRIBUTE =
+            TrafficSignalsFilter.class.getName() + ".botScore";
 
     private final ClientIpResolver clientIpResolver;
     private final RedisTrafficRecorder trafficRecorder;
+    private final BotScoreService botScoreService;
 
     public TrafficSignalsFilter(
             ClientIpResolver clientIpResolver,
-            RedisTrafficRecorder trafficRecorder) {
+            RedisTrafficRecorder trafficRecorder,
+            BotScoreService botScoreService) {
         this.clientIpResolver = clientIpResolver;
         this.trafficRecorder = trafficRecorder;
+        this.botScoreService = botScoreService;
     }
 
     @Override
@@ -52,7 +59,14 @@ public class TrafficSignalsFilter implements GlobalFilter, Ordered {
 
         return trafficRecorder.record(event)
                 .flatMap(snapshot -> {
+                    var ipSignals = snapshot.scopes().get(TrafficScope.IP);
+                    if (ipSignals == null) {
+                        return Mono.error(new IllegalStateException(
+                                "Traffic snapshot is missing its IP-scoped signals"));
+                    }
+                    BotScore score = botScoreService.score(ipSignals);
                     exchange.getAttributes().put(SNAPSHOT_ATTRIBUTE, snapshot);
+                    exchange.getAttributes().put(BOT_SCORE_ATTRIBUTE, score);
                     return chain.filter(exchange);
                 });
     }

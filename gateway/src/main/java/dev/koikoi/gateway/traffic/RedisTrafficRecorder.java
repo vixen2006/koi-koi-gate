@@ -28,6 +28,7 @@ public class RedisTrafficRecorder {
             local user_agent_present = tonumber(ARGV[3])
             local accept_language_present = tonumber(ARGV[4])
             local header_count = tonumber(ARGV[5])
+            local ewma_alpha = tonumber(ARGV[6])
 
             for index = 1, #KEYS, 2 do
                 local state_key = KEYS[index]
@@ -35,9 +36,39 @@ public class RedisTrafficRecorder {
                 local previous = tonumber(redis.call('HGET', state_key, 'lastRequestAt'))
                 local requests = redis.call('HINCRBY', state_key, 'requestCount', 1)
                 local gap_count = tonumber(redis.call('HGET', state_key, 'gapCount') or '0')
+                local prior_gap_sum = tonumber(redis.call('HGET', state_key, 'gapSum') or '0')
+                local prior_gap_square_sum = tonumber(redis.call('HGET', state_key, 'gapSquareSum') or '0')
+                local ewma_gap = tonumber(redis.call('HGET', state_key, 'ewmaGapMillis') or '0')
+                local last_gap = tonumber(redis.call('HGET', state_key, 'lastGapMillis') or '0')
+                local last_gap_z_score = tonumber(redis.call('HGET', state_key, 'lastGapZScore') or '0')
 
                 if previous then
                     local gap = math.max(0, now - previous)
+                    local z_score = 0
+                    if gap_count >= 2 then
+                        local prior_mean = prior_gap_sum / gap_count
+                        local prior_variance = math.max(
+                            0,
+                            prior_gap_square_sum / gap_count - prior_mean * prior_mean)
+                        local prior_standard_deviation = math.sqrt(prior_variance)
+                        if prior_standard_deviation > 0 then
+                            z_score = (gap - prior_mean) / prior_standard_deviation
+                        elseif gap < prior_mean then
+                            z_score = -8
+                        elseif gap > prior_mean then
+                            z_score = 8
+                        end
+                    end
+                    if gap_count == 0 then
+                        ewma_gap = gap
+                    else
+                        ewma_gap = ewma_alpha * gap + (1 - ewma_alpha) * ewma_gap
+                    end
+                    last_gap = gap
+                    last_gap_z_score = math.max(-8, math.min(8, z_score))
+                    redis.call('HSET', state_key, 'ewmaGapMillis', ewma_gap)
+                    redis.call('HSET', state_key, 'lastGapMillis', last_gap)
+                    redis.call('HSET', state_key, 'lastGapZScore', last_gap_z_score)
                     gap_count = redis.call('HINCRBY', state_key, 'gapCount', 1)
                     redis.call('HINCRBYFLOAT', state_key, 'gapSum', gap)
                     redis.call('HINCRBYFLOAT', state_key, 'gapSquareSum', gap * gap)
@@ -66,6 +97,9 @@ public class RedisTrafficRecorder {
                 table.insert(result, tostring(user_agents / requests))
                 table.insert(result, tostring(accept_languages / requests))
                 table.insert(result, tostring(header_sum / requests))
+                table.insert(result, tostring(ewma_gap))
+                table.insert(result, tostring(last_gap))
+                table.insert(result, tostring(last_gap_z_score))
 
                 redis.call('EXPIRE', state_key, ttl)
                 redis.call('EXPIRE', paths_key, ttl)
@@ -78,20 +112,26 @@ public class RedisTrafficRecorder {
 
     private final ReactiveStringRedisTemplate redisTemplate;
     private final long counterTtlSeconds;
+    private final double ewmaAlpha;
     private final byte[] hashSecret;
 
     public RedisTrafficRecorder(
             ReactiveStringRedisTemplate redisTemplate,
             @Value("${koikoi.traffic.counter-ttl-seconds:1800}") long counterTtlSeconds,
+            @Value("${koikoi.traffic.ewma-alpha:0.2}") double ewmaAlpha,
             @Value("${koikoi.traffic.hash-secret}") String hashSecret) {
         if (counterTtlSeconds <= 0) {
             throw new IllegalArgumentException("Traffic counter TTL must be positive");
+        }
+        if (!Double.isFinite(ewmaAlpha) || ewmaAlpha <= 0 || ewmaAlpha > 1) {
+            throw new IllegalArgumentException("EWMA alpha must be greater than 0 and at most 1");
         }
         if (hashSecret == null || hashSecret.isBlank()) {
             throw new IllegalArgumentException("Traffic counter hash secret must be configured");
         }
         this.redisTemplate = redisTemplate;
         this.counterTtlSeconds = counterTtlSeconds;
+        this.ewmaAlpha = ewmaAlpha;
         this.hashSecret = hashSecret.getBytes(StandardCharsets.UTF_8);
     }
 
@@ -118,7 +158,8 @@ public class RedisTrafficRecorder {
                         keyedHash(normalizePath(event.path())),
                         event.userAgentPresent() ? "1" : "0",
                         event.acceptLanguagePresent() ? "1" : "0",
-                        Integer.toString(event.headerCount()))
+                        Integer.toString(event.headerCount()),
+                        Double.toString(ewmaAlpha))
                 .single()
                 .map(result -> decode(result, identities));
     }
@@ -141,7 +182,7 @@ public class RedisTrafficRecorder {
     }
 
     private static TrafficSnapshot decode(List<?> result, List<ScopedIdentity> identities) {
-        int valuesPerScope = 8;
+        int valuesPerScope = 11;
         int expectedSize = 1 + identities.size() * valuesPerScope;
         if (result.size() != expectedSize) {
             throw new IllegalStateException("Redis returned an invalid traffic counter result");
@@ -159,7 +200,10 @@ public class RedisTrafficRecorder {
                     asLong(result.get(offset + 4)),
                     asDouble(result.get(offset + 5)),
                     asDouble(result.get(offset + 6)),
-                    asDouble(result.get(offset + 7)));
+                    asDouble(result.get(offset + 7)),
+                    asDouble(result.get(offset + 8)),
+                    asDouble(result.get(offset + 9)),
+                    asDouble(result.get(offset + 10)));
             scopes.put(identity.scope(), signals);
             offset += valuesPerScope;
         }

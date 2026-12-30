@@ -40,4 +40,6 @@ The local mock API provides:
 
 The gateway records request counts, timing gaps, path diversity, and header-presence signals in Redis with a 30-minute default TTL. Identity values and normalized paths are keyed with HMAC-SHA-256 before they are used as Redis keys or path fingerprints. Set `KOIKOI_COUNTER_HASH_SECRET` to a long random secret outside this local demo configuration. `X-Forwarded-For` is ignored unless the connecting proxy matches a CIDR in `KOIKOI_TRUSTED_PROXIES` (comma-separated).
 
+For each request, the gateway also calculates a normalized, explainable bot score from request speed, timing regularity, unusually short gaps, path diversity, and browser-header presence. The score and up to three plain-language reasons are attached to the request exchange for later policy stages; this stage does not block or challenge traffic. Scoring thresholds and feature weights are configurable under `koikoi.scoring`.
+
 Stop the services with `docker compose -f infra/docker-compose.yml down`; add `-v` only when you intend to remove the local Redis and PostgreSQL data.

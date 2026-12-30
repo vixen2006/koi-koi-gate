@@ -53,7 +53,7 @@ class RedisTrafficRecorderIntegrationTest {
         var secondGatewayRedisTemplate =
                 new ReactiveStringRedisTemplate(secondGatewayConnectionFactory);
         secondGatewayRecorder =
-                new RedisTrafficRecorder(secondGatewayRedisTemplate, 60, "test-only-hmac-secret");
+                new RedisTrafficRecorder(secondGatewayRedisTemplate, 60, 0.2, "test-only-hmac-secret");
     }
 
     @AfterEach
@@ -102,6 +102,9 @@ class RedisTrafficRecorderIntegrationTest {
             assertThat(signals.gapSamples()).isEqualTo(200);
             assertThat(signals.pathDiversity()).isEqualTo(2);
             assertThat(signals.userAgentPresentRate()).isEqualTo(1.0);
+            assertThat(signals.ewmaGapMillis()).isGreaterThanOrEqualTo(0);
+            assertThat(signals.lastGapMillis()).isGreaterThanOrEqualTo(0);
+            assertThat(signals.lastGapZScore()).isBetween(-8.0, 8.0);
         }
 
         var keys = redisTemplate.keys("koikoi:traffic:*")

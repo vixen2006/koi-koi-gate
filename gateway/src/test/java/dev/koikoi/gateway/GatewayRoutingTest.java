@@ -22,6 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import dev.koikoi.gateway.traffic.RedisTrafficRecorder;
 import dev.koikoi.gateway.traffic.TrafficEvent;
+import dev.koikoi.gateway.traffic.TrafficScope;
+import dev.koikoi.gateway.traffic.TrafficSignals;
 import dev.koikoi.gateway.traffic.TrafficSnapshot;
 import reactor.core.publisher.Mono;
 
@@ -41,8 +43,9 @@ class GatewayRoutingTest {
 
     @BeforeEach
     void mockTrafficRecorder() {
+        TrafficSignals signals = new TrafficSignals(1, 0, 0, 0, 1, 1, 1, 5, 0, 0, 0);
         when(trafficRecorder.record(any()))
-                .thenReturn(Mono.just(new TrafficSnapshot(0, Map.of())));
+                .thenReturn(Mono.just(new TrafficSnapshot(0, Map.of(TrafficScope.IP, signals))));
     }
 
     @DynamicPropertySource

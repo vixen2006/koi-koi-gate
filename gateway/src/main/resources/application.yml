@@ -23,5 +23,21 @@ koikoi:
   demo-api-url: ${DEMO_API_URL:http://localhost:8081}
   traffic:
     counter-ttl-seconds: ${KOIKOI_COUNTER_TTL_SECONDS:1800}
+    ewma-alpha: ${KOIKOI_EWMA_ALPHA:0.2}
     hash-secret: ${KOIKOI_COUNTER_HASH_SECRET:}
     trusted-proxies: ${KOIKOI_TRUSTED_PROXIES:}
+  scoring:
+    minimum-gap-samples: 4
+    minimum-path-samples: 6
+    fast-gap-millis-threshold: 250
+    regularity-coefficient-of-variation-threshold: 0.2
+    short-gap-z-score-threshold: 2.0
+    short-gap-z-score-range: 4.0
+    minimum-distinct-path-ratio: 0.2
+    minimum-reason-contribution: 0.02
+    weights:
+      fast-request-rate: 0.25
+      timing-regularity: 0.30
+      short-gap-z-score: 0.15
+      low-path-diversity: 0.15
+      missing-browser-headers: 0.15

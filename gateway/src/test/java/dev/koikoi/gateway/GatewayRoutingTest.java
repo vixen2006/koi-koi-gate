@@ -154,6 +154,19 @@ class GatewayRoutingTest {
                 .expectStatus().isEqualTo(410);
     }
 
+    @Test
+    void servesTheBuiltCanvasGameFromTheGateway() {
+        webTestClient.get()
+                .uri("http://localhost:" + gatewayPort + "/_koi/")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().contentTypeCompatibleWith(org.springframework.http.MediaType.TEXT_HTML)
+                .expectBody(String.class)
+                .value(body -> assertThat(body)
+                        .contains("Match the Month")
+                        .contains("/_koi/assets/"));
+    }
+
     private static HttpServer startUpstream() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

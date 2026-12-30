@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://koikoi.local/schemas/pointer-events.json",
+  "title": "Raw pointer events",
+  "type": "object",
+  "required": ["pointerType", "events"],
+  "additionalProperties": false,
+  "properties": {
+    "pointerType": {"type": "string", "enum": ["mouse", "touch", "pen"]},
+    "events": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["t", "x", "y", "type", "pointerType"],
+        "additionalProperties": false,
+        "properties": {
+          "t": {"type": "integer", "minimum": 0, "maximum": 15000},
+          "x": {"type": "number", "minimum": -10000, "maximum": 10000},
+          "y": {"type": "number", "minimum": -10000, "maximum": 10000},
+          "type": {
+            "type": "string",
+            "enum": ["pointerdown", "pointermove", "pointerup", "pointercancel"]
+          },
+          "pointerType": {"type": "string", "enum": ["mouse", "touch", "pen"]}
+        }
+      }
+    }
+  }
+}

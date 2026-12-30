@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://koikoi.local/schemas/challenge-state.json",
+  "title": "Challenge state",
+  "type": "object",
+  "required": ["id", "status", "round", "roundCount", "expiresAt", "seed"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "format": "uuid"},
+    "status": {"type": "string", "enum": ["ACTIVE", "SOLVED", "EXPIRED", "USED"]},
+    "round": {"type": "integer", "minimum": 1},
+    "roundCount": {"type": "integer", "enum": [2, 3]},
+    "expiresAt": {"type": "string", "format": "date-time"},
+    "seed": {"type": "integer", "minimum": 0}
+  }
+}

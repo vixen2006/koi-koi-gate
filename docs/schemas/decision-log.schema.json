@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://koikoi.local/schemas/decision-log.json",
+  "title": "Decision log record",
+  "type": "object",
+  "required": ["decisionId", "timestamp", "sessionId", "botScore", "verdict", "topReasons"],
+  "additionalProperties": false,
+  "properties": {
+    "decisionId": {"type": "string", "format": "uuid"},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "clientIp": {"type": ["string", "null"]},
+    "sessionId": {"type": "string"},
+    "apiKeyId": {"type": ["string", "null"]},
+    "botScore": {"type": "number", "minimum": 0, "maximum": 1},
+    "verdict": {"type": "string", "enum": ["PASS", "CHALLENGE", "BLOCK", "SLOW"]},
+    "topReasons": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {"type": "string", "minLength": 1, "maxLength": 200}
+    },
+    "decider": {"type": "string", "enum": ["RULES", "MODEL", "MODEL_FALLBACK", "API_KEY"]},
+    "modelVersion": {"type": ["string", "null"]}
+  }
+}

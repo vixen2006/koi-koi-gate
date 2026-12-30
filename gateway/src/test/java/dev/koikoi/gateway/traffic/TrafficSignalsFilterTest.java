@@ -5,6 +5,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import dev.koikoi.gateway.policy.EscalationPolicy;
+import dev.koikoi.gateway.policy.EscalationPolicyProperties;
+import dev.koikoi.gateway.policy.TrafficDecision;
+import dev.koikoi.gateway.policy.TrafficVerdict;
 import dev.koikoi.gateway.scoring.BotScore;
 import dev.koikoi.gateway.scoring.BotScoreService;
 import dev.koikoi.gateway.scoring.BotScoringProperties;
@@ -29,7 +33,8 @@ class TrafficSignalsFilterTest {
         TrafficSignalsFilter filter = new TrafficSignalsFilter(
                 new ClientIpResolver(""),
                 recorder,
-                new BotScoreService(new BotScoringProperties()));
+                new BotScoreService(new BotScoringProperties()),
+                new EscalationPolicy(new EscalationPolicyProperties()));
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/v1/ping")
                         .remoteAddress(new InetSocketAddress("127.0.0.1", 12345))
@@ -45,5 +50,8 @@ class TrafficSignalsFilterTest {
         assertThat(score).isNotNull();
         assertThat(score.botScore()).isGreaterThan(0.7);
         assertThat(score.topReasons()).hasSize(3);
+        TrafficDecision decision =
+                exchange.getAttribute(TrafficSignalsFilter.TRAFFIC_DECISION_ATTRIBUTE);
+        assertThat(decision).isEqualTo(new TrafficDecision(TrafficVerdict.CHALLENGE, 3));
     }
 }

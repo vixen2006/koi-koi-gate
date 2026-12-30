@@ -41,3 +41,8 @@ koikoi:
       short-gap-z-score: 0.15
       low-path-diversity: 0.15
       missing-browser-headers: 0.15
+  escalation:
+    pass-threshold: ${KOIKOI_PASS_THRESHOLD:0.3}
+    three-round-challenge-threshold: ${KOIKOI_THREE_ROUND_CHALLENGE_THRESHOLD:0.7}
+    high-risk-threshold: ${KOIKOI_HIGH_RISK_THRESHOLD:0.9}
+    high-risk-verdict: ${KOIKOI_HIGH_RISK_VERDICT:THROTTLE}

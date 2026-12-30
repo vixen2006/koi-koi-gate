@@ -1,6 +1,8 @@
 package dev.koikoi.gateway.traffic;
 
 import java.net.InetSocketAddress;
+import dev.koikoi.gateway.policy.EscalationPolicy;
+import dev.koikoi.gateway.policy.TrafficDecision;
 import dev.koikoi.gateway.scoring.BotScore;
 import dev.koikoi.gateway.scoring.BotScoreService;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -19,18 +21,23 @@ public class TrafficSignalsFilter implements GlobalFilter, Ordered {
             TrafficSignalsFilter.class.getName() + ".snapshot";
     public static final String BOT_SCORE_ATTRIBUTE =
             TrafficSignalsFilter.class.getName() + ".botScore";
+    public static final String TRAFFIC_DECISION_ATTRIBUTE =
+            TrafficSignalsFilter.class.getName() + ".trafficDecision";
 
     private final ClientIpResolver clientIpResolver;
     private final RedisTrafficRecorder trafficRecorder;
     private final BotScoreService botScoreService;
+    private final EscalationPolicy escalationPolicy;
 
     public TrafficSignalsFilter(
             ClientIpResolver clientIpResolver,
             RedisTrafficRecorder trafficRecorder,
-            BotScoreService botScoreService) {
+            BotScoreService botScoreService,
+            EscalationPolicy escalationPolicy) {
         this.clientIpResolver = clientIpResolver;
         this.trafficRecorder = trafficRecorder;
         this.botScoreService = botScoreService;
+        this.escalationPolicy = escalationPolicy;
     }
 
     @Override
@@ -65,8 +72,10 @@ public class TrafficSignalsFilter implements GlobalFilter, Ordered {
                                 "Traffic snapshot is missing its IP-scoped signals"));
                     }
                     BotScore score = botScoreService.score(ipSignals);
+                    TrafficDecision decision = escalationPolicy.decide(score);
                     exchange.getAttributes().put(SNAPSHOT_ATTRIBUTE, snapshot);
                     exchange.getAttributes().put(BOT_SCORE_ATTRIBUTE, score);
+                    exchange.getAttributes().put(TRAFFIC_DECISION_ATTRIBUTE, decision);
                     return chain.filter(exchange);
                 });
     }

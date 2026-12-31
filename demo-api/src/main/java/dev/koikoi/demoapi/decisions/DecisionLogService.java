@@ -3,6 +3,7 @@ package dev.koikoi.demoapi.decisions;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
+import java.time.Instant;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -43,5 +44,27 @@ public class DecisionLogService {
                 reasons,
                 request.decider(),
                 request.modelVersion());
+    }
+
+    public int anonymizeExpiredBefore(Instant cutoff, int batchSize) {
+        if (cutoff == null || batchSize < 1) {
+            throw new IllegalArgumentException("A cutoff and positive batch size are required");
+        }
+
+        return jdbcTemplate.update(
+                """
+                UPDATE decision_logs
+                SET client_ip = NULL, session_id = NULL, api_key_id = NULL
+                WHERE decision_id IN (
+                    SELECT decision_id
+                    FROM decision_logs
+                    WHERE timestamp < ?
+                      AND (client_ip IS NOT NULL OR session_id IS NOT NULL OR api_key_id IS NOT NULL)
+                    ORDER BY timestamp ASC, decision_id ASC
+                    LIMIT ?
+                )
+                """,
+                Timestamp.from(cutoff),
+                batchSize);
     }
 }

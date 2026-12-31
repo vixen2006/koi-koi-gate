@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Time;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +16,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import dev.koikoi.demoapi.decisions.DecisionLogAnonymizationJob;
+import dev.koikoi.demoapi.decisions.DecisionLogRequest;
+import dev.koikoi.demoapi.decisions.DecisionLogService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +59,12 @@ class DemoApiIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private DecisionLogService decisionLogService;
+
+    @Autowired
+    private DecisionLogAnonymizationJob decisionLogAnonymizationJob;
+
     @DynamicPropertySource
     static void configureDataSource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
@@ -62,6 +73,7 @@ class DemoApiIntegrationTest {
         registry.add(
                 "koikoi.decision-logs.internal-token",
                 () -> INTERNAL_TOKEN);
+        registry.add("koikoi.decision-logs.identity-retention", () -> "P30D");
         registry.add("koikoi.dashboard.api-token", () -> DASHBOARD_TOKEN);
     }
 
@@ -109,6 +121,55 @@ class DemoApiIntegrationTest {
                 "SELECT top_reasons::text FROM decision_logs WHERE decision_id = ?",
                 String.class,
                 decision.decisionId())).isEqualTo("[\"Short request gaps\"]");
+    }
+
+    @Test
+    void anonymizesExpiredDecisionIdentityButKeepsAnalytics() {
+        UUID expiredDecisionId = UUID.randomUUID();
+        UUID recentDecisionId = UUID.randomUUID();
+        Instant now = Instant.now();
+        decisionLogService.save(new DecisionLogRequest(
+                expiredDecisionId,
+                now.minus(Duration.ofDays(31)),
+                "198.51.100.27",
+                "1".repeat(64),
+                "2".repeat(64),
+                0.74,
+                "CHALLENGE",
+                List.of("Short request gaps"),
+                "RULES",
+                null));
+        decisionLogService.save(new DecisionLogRequest(
+                recentDecisionId,
+                now.minus(Duration.ofDays(29)),
+                "198.51.100.28",
+                "3".repeat(64),
+                "4".repeat(64),
+                0.42,
+                "CHALLENGE",
+                List.of("Low path diversity"),
+                "RULES",
+                null));
+
+        decisionLogAnonymizationJob.anonymizeExpiredLogs();
+
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                SELECT count(*) FROM decision_logs
+                WHERE decision_id = ?
+                  AND client_ip IS NULL AND session_id IS NULL AND api_key_id IS NULL
+                  AND bot_score = 0.74 AND verdict = 'CHALLENGE'
+                """,
+                Integer.class,
+                expiredDecisionId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                SELECT count(*) FROM decision_logs
+                WHERE decision_id = ?
+                  AND client_ip IS NOT NULL AND session_id IS NOT NULL AND api_key_id IS NOT NULL
+                """,
+                Integer.class,
+                recentDecisionId)).isEqualTo(1);
     }
 
     @Test

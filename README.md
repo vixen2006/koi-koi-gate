@@ -49,6 +49,14 @@ Stage 24 adds local Prometheus and Grafana services:
 
 Prometheus scrapes gateway and demo API `/actuator/prometheus` endpoints every 15 seconds. Grafana is provisioned with that datasource and the local overview dashboard automatically. The services retain only local demo data; Prometheus keeps seven days and Grafana uses a named local volume.
 
+Stage 25 adds local Prometheus alert rules and Alertmanager:
+
+- Alertmanager: `http://localhost:9093`
+- Gateway and demo API downtime alerts
+- Gateway 5xx error-rate alerts
+- JVM heap-usage alerts for either Java service
+- Alert delivery is intentionally contained to local Alertmanager; no external notification channel or secret is configured
+
 Then open `http://localhost:8080/api/v1/ping`. The gateway should return the demo API status and database readiness. The services are also available directly at `http://localhost:8081` (demo API), `http://localhost:8080/actuator/health` (gateway health), and `http://localhost:8081/actuator/health` (demo API health).
 
 The local mock API provides:
@@ -86,3 +94,13 @@ docker run --rm -v "${botDist}:/scripts" grafana/k6 run /scripts/k6-smoke.js
 The k6 test is limited to one virtual user, ten iterations, and 15 seconds maximum; it also stops sending requests after the gateway escalates. Both tools reject non-loopback targets. The default gateway is `http://127.0.0.1:8080` for Playwright and `http://host.docker.internal:8080` for k6 in Docker. Traffic scores aggregate by client IP, so local runs can affect later requests from the same machine until the counter TTL expires.
 
 Stop the services with `docker compose -f infra/docker-compose.yml down`; add `-v` only when you intend to remove the local Redis and PostgreSQL data.
+
+## Final local verification
+
+Run all bounded local health checks with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\verify-local.ps1
+```
+
+PostgreSQL backup and operational recovery commands are documented in [docs/runbook.md](docs/runbook.md).

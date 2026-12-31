@@ -21,6 +21,9 @@ venv/
 *.pem
 *.key
 
+# Local backups and verification artifacts
+backups/
+
 # IDE and OS files
 .idea/
 .vscode/

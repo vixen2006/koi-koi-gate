@@ -90,6 +90,15 @@ jobs:
           done
 
           python -c 'import json; response=json.load(open("ping.json")); assert response == {"service": "demo-api", "status": "UP", "database": "ready"}'
+          unknown_challenge_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --header 'X-KoiKoi-Session: ci-e2e-session' \
+            'http://127.0.0.1:8080/_koi/challenges/not-a-uuid')"
+          test "$unknown_challenge_status" = 404
+          curl --fail --silent --show-error \
+            --dump-header ping.headers \
+            --output /dev/null http://127.0.0.1:8080/api/v1/ping
+          grep -Fi 'X-Content-Type-Options: nosniff' ping.headers
+          grep -Fi 'X-Frame-Options: DENY' ping.headers
           curl --fail --silent --show-error \
             --output /dev/null http://127.0.0.1:8080/dashboard/
 
@@ -123,6 +132,18 @@ jobs:
             sleep 2
           done
           python -c 'import json; response=json.load(open("grafana-health.json")); assert response["database"] == "ok"'
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error \
+              --output alertmanager-health.txt http://127.0.0.1:9093/-/healthy; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then
+              echo "Alertmanager did not become healthy" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          grep -F 'OK' alertmanager-health.txt
 
           dashboard_api=http://127.0.0.1:8080/dashboard-api/decision-logs?limit=1
           unauthorized_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$dashboard_api")"

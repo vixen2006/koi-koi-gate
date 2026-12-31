@@ -1,0 +1,52 @@
+groups:
+  - name: koi-koi-services
+    interval: 30s
+    rules:
+      - alert: KoiKoiGatewayDown
+        expr: up{job="gateway"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: gateway
+        annotations:
+          summary: "Koi-Koi gateway is unreachable"
+          description: "Prometheus cannot scrape the gateway actuator endpoint."
+
+      - alert: KoiKoiDemoApiDown
+        expr: up{job="demo-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: demo-api
+        annotations:
+          summary: "Koi-Koi demo API is unreachable"
+          description: "Prometheus cannot scrape the demo API actuator endpoint."
+
+      - alert: KoiKoiGatewayHigh5xxRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{job="gateway",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{job="gateway"}[5m])), 0.001)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: gateway
+        annotations:
+          summary: "Gateway 5xx responses exceed 5%"
+          description: "More than 5 percent of gateway requests have returned HTTP 5xx responses over the last five minutes."
+
+      - alert: KoiKoiJavaHeapUsageHigh
+        expr: |
+          (
+            sum by (job) (jvm_memory_used_bytes{area="heap"})
+            /
+            clamp_min(sum by (job) (jvm_memory_max_bytes{area="heap"}), 1)
+          ) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Java heap usage exceeds 85%"
+          description: "A Koi-Koi Java service has used more than 85 percent of configured heap for ten minutes."

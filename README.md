@@ -19,6 +19,10 @@ The gateway and verifier are Java and Spring Boot. Python is used only for the M
 
 Implementation starts from the API contract in `docs/api-contract.md` and follows the staged build playbook. No real institution branding or film names or art should be used.
 
+## Continuous integration
+
+GitHub Actions runs tests and production builds for the game, dashboard, and bots, verifies the Java backend, validates the Compose configuration, and builds the gateway and demo API images. ML remains outside this workflow.
+
 ## Local backend
 
 Requirements: Docker Desktop with the Linux container engine running.

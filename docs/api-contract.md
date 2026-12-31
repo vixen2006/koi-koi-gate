@@ -144,7 +144,7 @@ Decision identity fields (`client_ip`, `session_id`, and `api_key_id`) are anony
 
 ## Decision dashboard
 
-The read-only dashboard is served by the gateway at `GET /dashboard/`. Its same-origin data endpoint is `GET /dashboard-api/decision-logs?limit=100`, proxied to the demo API. It requires `Authorization: Bearer <KOIKOI_DASHBOARD_API_TOKEN>`; this secret is distinct from `KOIKOI_INTERNAL_API_TOKEN` and must contain at least 32 bytes. The limit must be between 1 and 100. The response includes total decisions, average bot score, verdict counts, and recent decision summaries. It deliberately excludes client IPs, session fingerprints, and API-key fingerprints. The browser dashboard keeps the supplied token in memory only.
+The read-only dashboard is served by the gateway at `GET /dashboard/`. Its same-origin data endpoint is `GET /dashboard-api/decision-logs?limit=100&range=ALL_TIME`, proxied to the demo API. It requires `Authorization: Bearer <KOIKOI_DASHBOARD_API_TOKEN>`; this secret is distinct from `KOIKOI_INTERNAL_API_TOKEN` and must contain at least 32 bytes. The limit must be between 1 and 100. The optional `range` is `ALL_TIME` (the default), `LAST_24_HOURS`, `LAST_7_DAYS`, or `LAST_30_DAYS`; it filters totals, averages, verdict counts, and recent decision summaries using the decision timestamp. Unsupported ranges return `400 Bad Request`. The response deliberately excludes client IPs, session fingerprints, and API-key fingerprints. The browser dashboard keeps the supplied token in memory only.
 
 ## Reject cases
 

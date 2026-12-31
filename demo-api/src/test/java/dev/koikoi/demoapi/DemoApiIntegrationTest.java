@@ -215,6 +215,83 @@ class DemoApiIntegrationTest {
     }
 
     @Test
+    void filtersDashboardTotalsAndRecentRowsByTimeRange() throws Exception {
+        UUID expiredDecisionId = UUID.randomUUID();
+        UUID recentDecisionId = UUID.randomUUID();
+        Instant now = Instant.now();
+        long recentTotalBefore = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM decision_logs WHERE timestamp >= ?",
+                Long.class,
+                java.sql.Timestamp.from(now.minus(Duration.ofDays(7))));
+        long allTimeTotalBefore = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM decision_logs",
+                Long.class);
+
+        try {
+            decisionLogService.save(new DecisionLogRequest(
+                    expiredDecisionId,
+                    now.minus(Duration.ofDays(8)),
+                    "198.51.100.31",
+                    "5".repeat(64),
+                    null,
+                    0.83,
+                    "CHALLENGE",
+                    List.of("Older sample"),
+                    "RULES",
+                    null));
+            decisionLogService.save(new DecisionLogRequest(
+                    recentDecisionId,
+                    now.minusSeconds(1),
+                    "198.51.100.32",
+                    "6".repeat(64),
+                    null,
+                    0.21,
+                    "PASS",
+                    List.of(),
+                    "RULES",
+                    null));
+
+            HttpHeaders readHeaders = new HttpHeaders();
+            readHeaders.setBearerAuth(DASHBOARD_TOKEN);
+            HttpEntity<Void> request = new HttpEntity<>(readHeaders);
+            var recentResponse = restTemplate.exchange(
+                    "/dashboard-api/decision-logs?limit=10&range=LAST_7_DAYS",
+                    org.springframework.http.HttpMethod.GET,
+                    request,
+                    JsonNode.class);
+            var allTimeResponse = restTemplate.exchange(
+                    "/dashboard-api/decision-logs?limit=10",
+                    org.springframework.http.HttpMethod.GET,
+                    request,
+                    JsonNode.class);
+
+            assertThat(recentResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(recentResponse.getBody()).isNotNull();
+            assertThat(recentResponse.getBody().path("totalDecisions").asLong())
+                    .isEqualTo(recentTotalBefore + 1);
+            assertThat(recentResponse.getBody().path("recentDecisions").toString())
+                    .contains(recentDecisionId.toString())
+                    .doesNotContain(expiredDecisionId.toString());
+            assertThat(allTimeResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(allTimeResponse.getBody()).isNotNull();
+            assertThat(allTimeResponse.getBody().path("totalDecisions").asLong())
+                    .isEqualTo(allTimeTotalBefore + 2);
+
+            var invalidRangeResponse = restTemplate.exchange(
+                    "/dashboard-api/decision-logs?limit=10&range=UNSUPPORTED",
+                    org.springframework.http.HttpMethod.GET,
+                    request,
+                    JsonNode.class);
+            assertThat(invalidRangeResponse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        } finally {
+            jdbcTemplate.update(
+                    "DELETE FROM decision_logs WHERE decision_id IN (?, ?)",
+                    expiredDecisionId,
+                    recentDecisionId);
+        }
+    }
+
+    @Test
     void searchesSeededTrainsByRoute() throws Exception {
         var response = restTemplate.getForEntity(
                 "/api/v1/trains?from=Pune&to=Mumbai",

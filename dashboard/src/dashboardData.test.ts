@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { parseDashboardSummary } from "./dashboardData";
+import { dashboardSummaryUrl, dashboardTimeRanges, parseDashboardSummary } from "./dashboardData";
+
+describe("dashboardSummaryUrl", () => {
+  it("requests the selected supported time range", () => {
+    for (const range of dashboardTimeRanges) {
+      expect(dashboardSummaryUrl(range))
+        .toBe(`/dashboard-api/decision-logs?limit=100&range=${range}`);
+    }
+  });
+});
 
 describe("parseDashboardSummary", () => {
   it("fills absent verdict counts and accepts sanitized decision summaries", () => {

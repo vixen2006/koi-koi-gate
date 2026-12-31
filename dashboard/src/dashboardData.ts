@@ -2,6 +2,37 @@ export const verdicts = ["PASS", "CHALLENGE", "THROTTLE", "BLOCK"] as const;
 
 export type DecisionVerdict = (typeof verdicts)[number];
 
+export const dashboardTimeRanges = [
+  "ALL_TIME",
+  "LAST_24_HOURS",
+  "LAST_7_DAYS",
+  "LAST_30_DAYS",
+] as const;
+
+export type DashboardTimeRange = (typeof dashboardTimeRanges)[number];
+
+export const dashboardTimeRangeLabels: Record<DashboardTimeRange, string> = {
+  ALL_TIME: "All time",
+  LAST_24_HOURS: "Last 24 hours",
+  LAST_7_DAYS: "Last 7 days",
+  LAST_30_DAYS: "Last 30 days",
+};
+
+export const dashboardTimeRangeDescriptions: Record<DashboardTimeRange, string> = {
+  ALL_TIME: "the full decision history",
+  LAST_24_HOURS: "the last 24 hours",
+  LAST_7_DAYS: "the last 7 days",
+  LAST_30_DAYS: "the last 30 days",
+};
+
+export function isDashboardTimeRange(value: string): value is DashboardTimeRange {
+  return dashboardTimeRanges.some((range) => range === value);
+}
+
+export function dashboardSummaryUrl(range: DashboardTimeRange): string {
+  return `/dashboard-api/decision-logs?limit=100&range=${range}`;
+}
+
 export const verdictColors: Record<DecisionVerdict, string> = {
   PASS: "#18866d",
   CHALLENGE: "#c58b2a",

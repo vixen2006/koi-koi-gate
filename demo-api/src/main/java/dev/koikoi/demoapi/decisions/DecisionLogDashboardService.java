@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,32 +28,49 @@ public class DecisionLogDashboardService {
         this.objectMapper = objectMapper;
     }
 
-    public DecisionLogDashboardResponse getSummary(int limit) {
+    public DecisionLogDashboardResponse getSummary(int limit, DecisionLogTimeRange range) {
+        Instant cutoff = range.cutoffFrom(Instant.now());
+        String timeFilter = cutoff == null ? "" : " WHERE timestamp >= ? ";
+        Object[] timeParameters = cutoff == null
+                ? new Object[0]
+                : new Object[] {Timestamp.from(cutoff)};
+
         DashboardTotals totals = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) AS total, COALESCE(AVG(bot_score), 0) AS average_score FROM decision_logs",
+                """
+                SELECT COUNT(*) AS total, COALESCE(AVG(bot_score), 0) AS average_score
+                FROM decision_logs
+                """ + timeFilter,
                 (resultSet, rowNum) -> new DashboardTotals(
                         resultSet.getLong("total"),
-                        resultSet.getDouble("average_score")));
+                        resultSet.getDouble("average_score")),
+                timeParameters);
         if (totals == null) {
             throw new IllegalStateException("Decision-log totals query returned no result");
         }
 
         Map<String, Long> verdictCounts = new HashMap<>();
         jdbcTemplate.query(
-                "SELECT verdict, COUNT(*) AS total FROM decision_logs GROUP BY verdict",
+                """
+                SELECT verdict, COUNT(*) AS total
+                FROM decision_logs
+                """ + timeFilter + " GROUP BY verdict",
                 (RowCallbackHandler) resultSet -> verdictCounts.put(
                         resultSet.getString("verdict"),
-                        resultSet.getLong("total")));
+                        resultSet.getLong("total")),
+                timeParameters);
         List<DecisionLogSummary> recentDecisions = jdbcTemplate.query(
                 """
                 SELECT decision_id, timestamp, bot_score, verdict, top_reasons::text AS top_reasons,
                        decider, model_version
                 FROM decision_logs
+                """ + timeFilter + """
                 ORDER BY timestamp DESC, decision_id DESC
                 LIMIT ?
                 """,
                 (resultSet, rowNum) -> toSummary(resultSet),
-                limit);
+                cutoff == null
+                        ? new Object[] {limit}
+                        : new Object[] {Timestamp.from(cutoff), limit});
 
         return new DecisionLogDashboardResponse(
                 totals.total(),

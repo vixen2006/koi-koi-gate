@@ -1,9 +1,15 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  dashboardSummaryUrl,
+  dashboardTimeRangeDescriptions,
+  dashboardTimeRangeLabels,
+  dashboardTimeRanges,
+  isDashboardTimeRange,
   parseDashboardSummary,
   verdictColors,
   verdicts,
+  type DashboardTimeRange,
   type DecisionVerdict,
   type DashboardSummary,
 } from "./dashboardData";
@@ -19,6 +25,7 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [selectedVerdict, setSelectedVerdict] = useState<DecisionVerdict | "ALL">("ALL");
+  const [selectedTimeRange, setSelectedTimeRange] = useState<DashboardTimeRange>("ALL_TIME");
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -28,7 +35,7 @@ function App() {
     setLoading(true);
     setError("");
 
-    void fetch("/dashboard-api/decision-logs?limit=100", {
+    void fetch(dashboardSummaryUrl(selectedTimeRange), {
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
     })
@@ -56,7 +63,7 @@ function App() {
       });
 
     return () => controller.abort();
-  }, [token, refreshKey]);
+  }, [token, refreshKey, selectedTimeRange]);
 
   const visibleDecisions = useMemo(
     () => (summary?.recentDecisions ?? []).filter(
@@ -67,6 +74,7 @@ function App() {
   const passRate = summary && summary.totalDecisions > 0
     ? (summary.verdictCounts.PASS / summary.totalDecisions) * 100
     : 0;
+  const timeRangeLabel = dashboardTimeRangeLabels[selectedTimeRange];
 
   function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,8 +120,31 @@ function App() {
           <h1>Decision dashboard</h1>
           <p className="subtitle">A clear view of how Koi-Koi Gate is evaluating recent traffic.</p>
         </div>
-        {lastUpdated && (
-          <p className="updated-at">Updated {lastUpdated.toLocaleTimeString()}</p>
+        {token && (
+          <div className="heading-tools">
+            <label className="filter-control" htmlFor="decision-time-range">
+              <span>Time range</span>
+              <select
+                id="decision-time-range"
+                value={selectedTimeRange}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (isDashboardTimeRange(value)) {
+                    setSummary(null);
+                    setLastUpdated(null);
+                    setSelectedTimeRange(value);
+                  }
+                }}
+              >
+                {dashboardTimeRanges.map((range) => (
+                  <option key={range} value={range}>{dashboardTimeRangeLabels[range]}</option>
+                ))}
+              </select>
+            </label>
+            {lastUpdated && (
+              <p className="updated-at">Updated {lastUpdated.toLocaleTimeString()}</p>
+            )}
+          </div>
         )}
       </section>
 
@@ -150,22 +181,22 @@ function App() {
                 <article className="metric-card">
                   <span className="metric-label">TOTAL DECISIONS</span>
                   <strong>{summary.totalDecisions.toLocaleString()}</strong>
-                  <span className="metric-note">All recorded requests</span>
+                  <span className="metric-note">{dashboardTimeRangeDescriptions[selectedTimeRange]}</span>
                 </article>
                 <article className="metric-card">
                   <span className="metric-label">AVERAGE BOT SCORE</span>
                   <strong>{summary.averageBotScore.toFixed(3)}</strong>
-                  <span className="metric-note">Scale from 0 to 1</span>
+                  <span className="metric-note">Scale from 0 to 1 · selected range</span>
                 </article>
                 <article className="metric-card">
                   <span className="metric-label">PASS RATE</span>
                   <strong>{passRate.toFixed(1)}%</strong>
-                  <span className="metric-note">Share of all decisions</span>
+                  <span className="metric-note">Share of decisions in this range</span>
                 </article>
                 <article className="metric-card metric-card-accent">
                   <span className="metric-label">CHALLENGES</span>
                   <strong>{summary.verdictCounts.CHALLENGE.toLocaleString()}</strong>
-                  <span className="metric-note">Interactive verification issued</span>
+                  <span className="metric-note">In the selected range</span>
                 </article>
               </section>
 
@@ -176,7 +207,7 @@ function App() {
                       <p className="eyebrow">BREAKDOWN</p>
                       <h2>Decision outcomes</h2>
                     </div>
-                    <span className="subtle-label">ALL TIME</span>
+                    <span className="subtle-label">{timeRangeLabel.toUpperCase()}</span>
                   </div>
                   <Suspense fallback={<div className="chart-wrap chart-loading">Preparing chart…</div>}>
                     <DecisionChart counts={summary.verdictCounts} />
@@ -207,7 +238,9 @@ function App() {
                   <div>
                     <p className="eyebrow">LATEST ACTIVITY</p>
                     <h2>Recent decisions</h2>
-                    <p className="panel-caption">Showing up to 100 recent decisions. Identity fingerprints are not exposed here.</p>
+                    <p className="panel-caption">
+                      Showing up to 100 decisions from {dashboardTimeRangeDescriptions[selectedTimeRange]}. Identity fingerprints are not exposed here.
+                    </p>
                   </div>
                   <label className="filter-control">
                     <span>Filter</span>

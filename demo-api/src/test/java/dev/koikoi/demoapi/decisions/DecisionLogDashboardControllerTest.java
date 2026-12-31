@@ -23,11 +23,14 @@ class DecisionLogDashboardControllerTest {
         DecisionLogDashboardController controller =
                 new DecisionLogDashboardController(service, DASHBOARD_TOKEN);
 
-        assertThatThrownBy(() -> controller.getDecisionLogs(null, 100))
+        assertThatThrownBy(() -> controller.getDecisionLogs(null, 100, DecisionLogTimeRange.ALL_TIME))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(exception -> assertThat(((ResponseStatusException) exception).getStatusCode())
                         .isEqualTo(HttpStatus.UNAUTHORIZED));
-        assertThatThrownBy(() -> controller.getDecisionLogs("Bearer incorrect-token", 100))
+        assertThatThrownBy(() -> controller.getDecisionLogs(
+                "Bearer incorrect-token",
+                100,
+                DecisionLogTimeRange.ALL_TIME))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(exception -> assertThat(((ResponseStatusException) exception).getStatusCode())
                         .isEqualTo(HttpStatus.UNAUTHORIZED));
@@ -41,12 +44,16 @@ class DecisionLogDashboardControllerTest {
                 new DecisionLogDashboardController(service, DASHBOARD_TOKEN);
         DecisionLogDashboardResponse response =
                 new DecisionLogDashboardResponse(0, 0, Map.of(), List.of());
-        org.mockito.Mockito.when(service.getSummary(25)).thenReturn(response);
+        org.mockito.Mockito.when(service.getSummary(25, DecisionLogTimeRange.LAST_7_DAYS))
+                .thenReturn(response);
 
-        var result = controller.getDecisionLogs("Bearer " + DASHBOARD_TOKEN, 25);
+        var result = controller.getDecisionLogs(
+                "Bearer " + DASHBOARD_TOKEN,
+                25,
+                DecisionLogTimeRange.LAST_7_DAYS);
         assertThat(result.getBody()).isEqualTo(response);
         assertThat(result.getHeaders().getCacheControl()).isEqualTo("no-store");
-        verify(service).getSummary(25);
+        verify(service).getSummary(25, DecisionLogTimeRange.LAST_7_DAYS);
     }
 
     @Test
@@ -55,7 +62,10 @@ class DecisionLogDashboardControllerTest {
         DecisionLogDashboardController controller =
                 new DecisionLogDashboardController(service, DASHBOARD_TOKEN);
 
-        assertThatThrownBy(() -> controller.getDecisionLogs("Bearer " + DASHBOARD_TOKEN, 101))
+        assertThatThrownBy(() -> controller.getDecisionLogs(
+                "Bearer " + DASHBOARD_TOKEN,
+                101,
+                DecisionLogTimeRange.ALL_TIME))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(exception -> assertThat(((ResponseStatusException) exception).getStatusCode())
                         .isEqualTo(HttpStatus.BAD_REQUEST));

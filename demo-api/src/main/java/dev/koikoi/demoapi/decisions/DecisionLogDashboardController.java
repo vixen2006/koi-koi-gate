@@ -35,7 +35,8 @@ public class DecisionLogDashboardController {
     @GetMapping
     public ResponseEntity<DecisionLogDashboardResponse> getDecisionLogs(
             @RequestHeader(value = "Authorization", required = false) String authorization,
-            @RequestParam(defaultValue = "100") int limit) {
+            @RequestParam(defaultValue = "100") int limit,
+            @RequestParam(defaultValue = "ALL_TIME") DecisionLogTimeRange range) {
         if (authorization == null || !authorization.startsWith("Bearer ")) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Dashboard authorization required");
         }
@@ -48,6 +49,6 @@ public class DecisionLogDashboardController {
         }
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(dashboardService.getSummary(limit));
+                .body(dashboardService.getSummary(limit, range));
     }
 }

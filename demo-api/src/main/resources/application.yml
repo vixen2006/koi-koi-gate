@@ -11,6 +11,10 @@ spring:
   flyway:
     enabled: true
 
+koikoi:
+  decision-logs:
+    internal-token: ${KOIKOI_INTERNAL_API_TOKEN:}
+
 management:
   endpoints:
     web:

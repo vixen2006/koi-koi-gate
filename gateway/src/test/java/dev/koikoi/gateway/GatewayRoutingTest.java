@@ -31,6 +31,7 @@ import dev.koikoi.gateway.challenge.PointerEvent;
 import dev.koikoi.gateway.challenge.SolveOutcome;
 import dev.koikoi.gateway.challenge.SolveRequest;
 import dev.koikoi.gateway.challenge.SolveResponse;
+import dev.koikoi.gateway.logging.DecisionLogClient;
 import dev.koikoi.gateway.traffic.RedisTrafficRecorder;
 import dev.koikoi.gateway.traffic.TrafficEvent;
 import dev.koikoi.gateway.traffic.TrafficScope;
@@ -55,11 +56,15 @@ class GatewayRoutingTest {
     @MockitoBean
     private ChallengeService challengeService;
 
+    @MockitoBean
+    private DecisionLogClient decisionLogClient;
+
     @BeforeEach
     void mockTrafficRecorder() {
         TrafficSignals signals = new TrafficSignals(1, 0, 0, 0, 1, 1, 1, 5, 0, 0, 0);
         when(trafficRecorder.record(any()))
                 .thenReturn(Mono.just(new TrafficSnapshot(0, Map.of(TrafficScope.IP, signals))));
+        when(decisionLogClient.record(any())).thenReturn(Mono.empty());
     }
 
     @DynamicPropertySource
@@ -67,6 +72,8 @@ class GatewayRoutingTest {
         registry.add(
                 "koikoi.demo-api-url",
                 () -> "http://localhost:" + UPSTREAM.getAddress().getPort());
+        registry.add("koikoi.tokens.signing-secret", () -> "gateway-routing-test-signing-secret-at-least-32");
+        registry.add("koikoi.decision-logs.internal-token", () -> "gateway-routing-test-internal-token-at-least-32");
     }
 
     @AfterAll
@@ -98,7 +105,7 @@ class GatewayRoutingTest {
                         0,
                         Map.of(TrafficScope.IP, suspiciousSignals))));
         String challengeId = "42a6b5d2-2d8e-4e77-9bf5-4f36f6e8c122";
-        when(challengeService.issue(any(), org.mockito.ArgumentMatchers.eq(2)))
+        when(challengeService.issue(any(), org.mockito.ArgumentMatchers.eq(2), anyString()))
                 .thenReturn(Mono.just(new ChallengeResponse(
                         challengeId,
                         0.675,
@@ -113,6 +120,7 @@ class GatewayRoutingTest {
                 .exchange()
                 .expectStatus().isEqualTo(429)
                 .expectHeader().valueEquals("X-KoiKoi-Challenge", challengeId)
+                .expectHeader().exists("Set-Cookie")
                 .expectHeader().contentTypeCompatibleWith(org.springframework.http.MediaType.APPLICATION_JSON)
                 .expectBody()
                 .jsonPath("$.challengeId").isEqualTo(challengeId)
@@ -134,10 +142,12 @@ class GatewayRoutingTest {
                 814329,
                 Instant.now(),
                 0);
-        when(challengeService.find(challengeId)).thenReturn(Mono.just(activeState));
+        when(challengeService.find(org.mockito.ArgumentMatchers.eq(challengeId), anyString()))
+                .thenReturn(Mono.just(activeState));
 
         webTestClient.get()
                 .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId)
+                .header("X-KoiKoi-Session", "routing-test-session")
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
@@ -146,7 +156,9 @@ class GatewayRoutingTest {
                 .jsonPath("$.roundCount").isEqualTo(3)
                 .jsonPath("$.seed").isEqualTo(814329)
                 .jsonPath("$.attemptsUsed").isEqualTo(0)
-                .jsonPath("$.roundStartedAt").exists();
+                .jsonPath("$.roundStartedAt").exists()
+                .jsonPath("$.bindingHash").doesNotExist()
+                .jsonPath("$.botScore").doesNotExist();
 
         ChallengeState expiredState = new ChallengeState(
                 challengeId,
@@ -157,10 +169,12 @@ class GatewayRoutingTest {
                 814329,
                 Instant.now().minusSeconds(1),
                 0);
-        when(challengeService.find(challengeId)).thenReturn(Mono.just(expiredState));
+        when(challengeService.find(org.mockito.ArgumentMatchers.eq(challengeId), anyString()))
+                .thenReturn(Mono.just(expiredState));
 
         webTestClient.get()
                 .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId)
+                .header("X-KoiKoi-Session", "routing-test-session")
                 .exchange()
                 .expectStatus().isEqualTo(410);
     }
@@ -174,13 +188,14 @@ class GatewayRoutingTest {
                 List.of(
                         new PointerEvent(0, 500.0, 172.0, "pointerdown", "mouse"),
                         new PointerEvent(500, 208.0, 342.0, "pointerup", "mouse")));
-        when(challengeService.solve(anyString(), any(SolveRequest.class)))
+        when(challengeService.solve(anyString(), any(SolveRequest.class), anyString()))
                 .thenReturn(Mono.just(new SolveOutcome(
                         new SolveResponse(true, false, 1, 2, 3, Instant.now()),
                         org.springframework.http.HttpStatus.OK)));
 
         webTestClient.post()
                 .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId + "/solve")
+                .header("X-KoiKoi-Session", "routing-test-session")
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .bodyValue(request)
                 .exchange()
@@ -191,6 +206,47 @@ class GatewayRoutingTest {
                 .jsonPath("$.round").isEqualTo(1)
                 .jsonPath("$.roundsRemaining").isEqualTo(2)
                 .jsonPath("$.attemptsRemaining").isEqualTo(3);
+    }
+
+    @Test
+    void returnsThePassTokenOnlyAfterCompletingTheChallenge() {
+        String challengeId = "42a6b5d2-2d8e-4e77-9bf5-4f36f6e8c122";
+        String token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJiaW5kaW5nIn0.signature";
+        SolveRequest request = new SolveRequest(
+                2,
+                "mouse",
+                List.of(
+                        new PointerEvent(0, 500.0, 172.0, "pointerdown", "mouse"),
+                        new PointerEvent(500, 208.0, 342.0, "pointerup", "mouse")));
+        when(challengeService.solve(anyString(), any(SolveRequest.class), anyString()))
+                .thenReturn(Mono.just(new SolveOutcome(
+                        new SolveResponse(
+                                true,
+                                true,
+                                2,
+                                0,
+                                0,
+                                Instant.now(),
+                                0.74,
+                                List.of("Short request gaps"),
+                                token,
+                                600),
+                        org.springframework.http.HttpStatus.OK)));
+
+        webTestClient.post()
+                .uri("http://localhost:" + gatewayPort + "/_koi/challenges/" + challengeId + "/solve")
+                .header("X-KoiKoi-Session", "routing-test-session")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Cache-Control", "no-store")
+                .expectBody()
+                .jsonPath("$.complete").isEqualTo(true)
+                .jsonPath("$.token").isEqualTo(token)
+                .jsonPath("$.botScore").isEqualTo(0.74)
+                .jsonPath("$.reasons[0]").isEqualTo("Short request gaps")
+                .jsonPath("$.expiresIn").isEqualTo(600);
     }
 
     @Test

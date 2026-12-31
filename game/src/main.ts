@@ -30,6 +30,10 @@ interface SolveResponse {
   roundsRemaining: number;
   attemptsRemaining: number;
   roundStartedAt: string;
+  botScore?: number;
+  reasons?: string[];
+  token?: string;
+  expiresIn?: number;
 }
 
 const LOGICAL_WIDTH = 960;
@@ -595,6 +599,25 @@ async function submitAttempt(): Promise<void> {
       result.attemptsRemaining > 3 ||
       (result.solved && result.attemptsRemaining !== (result.complete ? 0 : 3)) ||
       (response.status === 429 && (result.solved || result.attemptsRemaining !== 0)) ||
+      (result.complete &&
+        (typeof result.token !== "string" ||
+          !/^[-A-Za-z0-9_.]{20,}$/.test(result.token) ||
+          !Number.isFinite(result.botScore) ||
+          result.botScore === undefined ||
+          result.botScore < 0 ||
+          result.botScore > 1 ||
+          !Array.isArray(result.reasons) ||
+          result.reasons.length < 1 ||
+          result.reasons.length > 3 ||
+          result.reasons.some((reason) => typeof reason !== "string" || reason.trim().length === 0) ||
+          !Number.isInteger(result.expiresIn) ||
+          result.expiresIn === undefined ||
+          result.expiresIn < 1)) ||
+      (!result.complete &&
+        (result.token !== undefined ||
+          result.botScore !== undefined ||
+          result.reasons !== undefined ||
+          result.expiresIn !== undefined)) ||
       !Number.isFinite(Date.parse(result.roundStartedAt))
     ) {
       throw new Error("The gateway returned an invalid verification result.");
@@ -622,7 +645,18 @@ async function submitAttempt(): Promise<void> {
     if (result.complete) {
       roundComplete = true;
       timerLabel.textContent = "VERIFIED";
-      statusLabel.textContent = "The gateway verified all challenge rounds.";
+      let tokenStored = true;
+      if (!result.token) {
+        throw new Error("The gateway verified the challenge but did not return a pass token.");
+      }
+      try {
+        window.sessionStorage.setItem("koikoiPassToken", result.token);
+      } catch {
+        tokenStored = false;
+      }
+      statusLabel.textContent = tokenStored
+        ? "The gateway verified all rounds. Your one-use pass token is ready for a protected request."
+        : "Challenge verified. Browser storage is unavailable; use the pass token from the solve response.";
       drawScene();
       return;
     }

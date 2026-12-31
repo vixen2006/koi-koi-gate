@@ -46,6 +46,15 @@ koikoi:
     three-round-challenge-threshold: ${KOIKOI_THREE_ROUND_CHALLENGE_THRESHOLD:0.7}
     high-risk-threshold: ${KOIKOI_HIGH_RISK_THRESHOLD:0.9}
     high-risk-verdict: ${KOIKOI_HIGH_RISK_VERDICT:THROTTLE}
+  api-keys:
+    accepted-key-sha256: ${KOIKOI_API_KEY_SHA256:}
+    max-requests: ${KOIKOI_API_KEY_MAX_REQUESTS:60}
+    window-seconds: ${KOIKOI_API_KEY_WINDOW_SECONDS:60}
+  decision-logs:
+    internal-token: ${KOIKOI_INTERNAL_API_TOKEN:}
   challenges:
     ttl: ${KOIKOI_CHALLENGE_TTL:PT10M}
     retention: ${KOIKOI_CHALLENGE_RETENTION:PT1H}
+  tokens:
+    signing-secret: ${KOIKOI_JWT_SECRET:}
+    ttl-seconds: ${KOIKOI_TOKEN_TTL_SECONDS:600}

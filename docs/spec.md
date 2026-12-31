@@ -21,8 +21,8 @@ Koi-Koi Gate is an API gateway that challenges suspicious traffic with an origin
 - Scores from 0.3 through 0.7 receive a two-round challenge.
 - Scores from 0.7 through 0.9 receive a three-round challenge.
 - Scores above 0.9 are blocked or slowed down.
-- A valid API key skips the game but retains its own rate limit.
-- Pass tokens are JWTs valid for 10 minutes, bound to the IP and session, and must be single use.
+- A valid API key skips the game but retains its own configurable Redis-backed fixed-window rate limit; it does not bypass high-risk blocks or throttles.
+- Pass tokens are JWTs with a 10-minute default lifetime, bound to the IP and session, and must be single use.
 
 ## Safety and quality
 

@@ -3,6 +3,8 @@ package dev.koikoi.gateway.challenge;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.koikoi.gateway.scoring.BotScore;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.List;
@@ -30,32 +32,50 @@ public class ChallengeService {
             return 1
             """,
             Long.class);
+    private static final RedisScript<Long> COMPLETE_CHALLENGE = RedisScript.of(
+            """
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+              return 0
+            end
+            if not redis.call('SET', KEYS[2], ARGV[4], 'PX', ARGV[5], 'NX') then
+              return -1
+            end
+            redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
+            return 1
+            """,
+            Long.class);
 
     private final ReactiveStringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final ChallengeProperties properties;
+    private final PassTokenService passTokenService;
     private final ChallengeReplayVerifier replayVerifier = new ChallengeReplayVerifier();
     private final SecureRandom secureRandom = new SecureRandom();
 
     public ChallengeService(
             ReactiveStringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
-            ChallengeProperties properties) {
+            ChallengeProperties properties,
+            PassTokenService passTokenService) {
         properties.validate();
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.properties = properties;
+        this.passTokenService = passTokenService;
     }
 
-    public Mono<ChallengeResponse> issue(BotScore botScore, int roundCount) {
+    public Mono<ChallengeResponse> issue(BotScore botScore, int roundCount, String bindingHash) {
         if (botScore == null) {
             return Mono.error(new IllegalArgumentException("Bot score is required to issue a challenge"));
         }
         if (roundCount != 2 && roundCount != 3) {
             return Mono.error(new IllegalArgumentException("Challenge must contain two or three rounds"));
         }
+        if (bindingHash == null || bindingHash.isBlank()) {
+            return Mono.error(new IllegalArgumentException("Challenge client binding is required"));
+        }
 
-        return persistNewState(roundCount, 0)
+        return persistNewState(botScore, roundCount, bindingHash, 0)
                 .map(state -> new ChallengeResponse(
                         state.id(),
                         botScore.botScore(),
@@ -63,15 +83,22 @@ public class ChallengeService {
                         GAME_PATH));
     }
 
-    public Mono<ChallengeState> find(String challengeId) {
+    public Mono<ChallengeState> find(String challengeId, String bindingHash) {
         String normalizedId = normalizeId(challengeId);
         if (normalizedId == null) {
             return Mono.empty();
         }
-        return loadState(normalizedId, 0).map(StoredState::state);
+        return loadState(normalizedId, 0)
+                .map(StoredState::state)
+                .flatMap(state -> {
+                    if (!hasMatchingBinding(state, bindingHash)) {
+                        return Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "Challenge not found"));
+                    }
+                    return Mono.just(state);
+                });
     }
 
-    public Mono<SolveOutcome> solve(String challengeId, SolveRequest request) {
+    public Mono<SolveOutcome> solve(String challengeId, SolveRequest request, String bindingHash) {
         String normalizedId = normalizeId(challengeId);
         if (normalizedId == null) {
             return Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "Challenge not found"));
@@ -79,10 +106,14 @@ public class ChallengeService {
         return loadState(normalizedId, 0)
                 .switchIfEmpty(Mono.error(
                         new ResponseStatusException(HttpStatus.NOT_FOUND, "Challenge not found")))
-                .flatMap(stored -> solve(stored, request));
+                .flatMap(stored -> solve(stored, request, bindingHash));
     }
 
-    private Mono<ChallengeState> persistNewState(int roundCount, int collisionRetries) {
+    private Mono<ChallengeState> persistNewState(
+            BotScore botScore,
+            int roundCount,
+            String bindingHash,
+            int collisionRetries) {
         ChallengeState state = new ChallengeState(
                 UUID.randomUUID().toString(),
                 ChallengeStatus.ACTIVE,
@@ -91,7 +122,10 @@ public class ChallengeService {
                 Instant.now().plus(properties.getTtl()),
                 secureRandom.nextInt(1_000_000),
                 null,
-                0);
+                0,
+                bindingHash,
+                botScore.botScore(),
+                botScore.topReasons());
         String serialized = serialize(state);
 
         return redisTemplate.opsForValue()
@@ -104,17 +138,24 @@ public class ChallengeService {
                         return Mono.error(new IllegalStateException(
                                 "Could not allocate a unique challenge ID"));
                     }
-                    return Mono.defer(() -> persistNewState(roundCount, collisionRetries + 1));
+                    return Mono.defer(() -> persistNewState(
+                            botScore,
+                            roundCount,
+                            bindingHash,
+                            collisionRetries + 1));
                 })
                 .switchIfEmpty(Mono.error(new IllegalStateException(
                         "Redis did not report whether challenge state was stored")));
     }
 
-    private Mono<SolveOutcome> solve(StoredState stored, SolveRequest request) {
+    private Mono<SolveOutcome> solve(StoredState stored, SolveRequest request, String bindingHash) {
         ChallengeState state = stored.state();
         Instant now = Instant.now();
         if (state.status() != ChallengeStatus.ACTIVE || !state.expiresAt().isAfter(now)) {
             return Mono.error(new ResponseStatusException(HttpStatus.GONE, "Challenge is expired or already used"));
+        }
+        if (!hasMatchingBinding(state, bindingHash)) {
+            return Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "Challenge not found"));
         }
         if (ChallengeReplayVerifier.roundTimedOut(state.roundStartedAt(), now)) {
             return Mono.error(new ResponseStatusException(HttpStatus.GONE, "Challenge round has expired"));
@@ -154,7 +195,10 @@ public class ChallengeService {
                     state.expiresAt(),
                     state.seed(),
                     now,
-                    0);
+                    0,
+                    state.bindingHash(),
+                    state.botScore(),
+                    state.reasons());
             attemptsRemaining = MAX_ATTEMPTS;
         } else if (complete) {
             updatedState = new ChallengeState(
@@ -165,7 +209,10 @@ public class ChallengeService {
                     state.expiresAt(),
                     state.seed(),
                     state.roundStartedAt(),
-                    0);
+                    0,
+                    state.bindingHash(),
+                    state.botScore(),
+                    state.reasons());
             attemptsRemaining = 0;
         } else {
             updatedState = new ChallengeState(
@@ -176,15 +223,48 @@ public class ChallengeService {
                     state.expiresAt(),
                     state.seed(),
                     state.roundStartedAt(),
-                    attemptsUsed);
+                    attemptsUsed,
+                    state.bindingHash(),
+                    state.botScore(),
+                    state.reasons());
             attemptsRemaining = MAX_ATTEMPTS - attemptsUsed;
+        }
+
+        int roundsRemaining = state.roundCount() - solvedRound + (verification.solved() ? 0 : 1);
+        if (complete) {
+            if (state.reasons().isEmpty()) {
+                return Mono.error(new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Challenge does not contain the metadata required to issue a pass token"));
+            }
+            PreparedPassToken token = passTokenService.prepare(state.bindingHash());
+            SolveResponse response = new SolveResponse(
+                    true,
+                    true,
+                    solvedRound,
+                    0,
+                    attemptsRemaining,
+                    updatedState.roundStartedAt(),
+                    state.botScore(),
+                    state.reasons(),
+                    token.value(),
+                    token.expiresIn());
+            return completeIfUnchanged(stored, updatedState, token)
+                    .flatMap(updated -> {
+                        if (!updated) {
+                            return Mono.error(new ResponseStatusException(
+                                    HttpStatus.CONFLICT,
+                                    "Challenge state changed while the round was being verified"));
+                        }
+                        return Mono.just(new SolveOutcome(response, HttpStatus.OK));
+                    });
         }
 
         SolveResponse response = new SolveResponse(
                 verification.solved(),
-                complete,
+                false,
                 solvedRound,
-                state.roundCount() - solvedRound + (verification.solved() ? 0 : 1),
+                roundsRemaining,
                 attemptsRemaining,
                 updatedState.roundStartedAt());
         return replaceIfUnchanged(stored, updatedState)
@@ -199,6 +279,34 @@ public class ChallengeService {
                             : HttpStatus.OK;
                     return Mono.just(new SolveOutcome(response, status));
                 });
+    }
+
+    private Mono<Boolean> completeIfUnchanged(
+            StoredState stored,
+            ChallengeState replacement,
+            PreparedPassToken token) {
+        return redisTemplate.execute(
+                        COMPLETE_CHALLENGE,
+                        List.of(
+                                KEY_PREFIX + stored.state().id(),
+                                passTokenService.redisKey(token.id())),
+                        stored.serialized(),
+                        serialize(replacement),
+                        Long.toString(properties.getRetention().toMillis()),
+                        token.bindingHash(),
+                        Long.toString(token.expiresIn() * 1000L))
+                .next()
+                .flatMap(result -> {
+                    if (result == 1L) {
+                        return Mono.just(true);
+                    }
+                    if (result == -1L) {
+                        return Mono.error(new IllegalStateException(
+                                "Could not store pass token because its identifier already exists"));
+                    }
+                    return Mono.just(false);
+                })
+                .defaultIfEmpty(false);
     }
 
     private Mono<StoredState> loadState(String challengeId, int collisionRetries) {
@@ -222,7 +330,10 @@ public class ChallengeService {
                                 state.expiresAt(),
                                 state.seed(),
                                 state.roundStartedAt(),
-                                state.attemptsUsed());
+                                state.attemptsUsed(),
+                                state.bindingHash(),
+                                state.botScore(),
+                                state.reasons());
                         return replaceIfUnchanged(
                                         new StoredState(serialized, state),
                                         expiredState)
@@ -250,7 +361,10 @@ public class ChallengeService {
                             state.expiresAt(),
                             state.seed(),
                             Instant.now(),
-                            state.attemptsUsed());
+                            state.attemptsUsed(),
+                            state.bindingHash(),
+                            state.botScore(),
+                            state.reasons());
                     return replaceIfUnchanged(
                                     new StoredState(serialized, state),
                                     startedState)
@@ -305,6 +419,14 @@ public class ChallengeService {
         } catch (IllegalArgumentException exception) {
             return null;
         }
+    }
+
+    private static boolean hasMatchingBinding(ChallengeState state, String bindingHash) {
+        return state.bindingHash() != null
+                && bindingHash != null
+                && MessageDigest.isEqual(
+                        state.bindingHash().getBytes(StandardCharsets.UTF_8),
+                        bindingHash.getBytes(StandardCharsets.UTF_8));
     }
 
     private record StoredState(String serialized, ChallengeState state) {

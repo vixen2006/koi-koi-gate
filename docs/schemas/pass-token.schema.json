@@ -3,7 +3,7 @@
   "$id": "https://koikoi.local/schemas/pass-token.json",
   "title": "Pass token result",
   "type": "object",
-  "required": ["solved", "complete", "round", "roundsRemaining", "botScore", "reasons", "token", "expiresIn"],
+  "required": ["solved", "complete", "round", "roundsRemaining", "attemptsRemaining", "roundStartedAt", "botScore", "reasons", "token", "expiresIn"],
   "additionalProperties": false,
   "properties": {
     "solved": {"type": "boolean", "const": true},
@@ -18,6 +18,8 @@
       "items": {"type": "string", "minLength": 1, "maxLength": 200}
     },
     "token": {"type": "string", "minLength": 20, "pattern": "^[-A-Za-z0-9_.]+$"},
-    "expiresIn": {"type": "integer", "const": 600}
+    "attemptsRemaining": {"type": "integer", "const": 0},
+    "roundStartedAt": {"type": "string", "format": "date-time"},
+    "expiresIn": {"type": "integer", "minimum": 1, "maximum": 3600}
   }
 }

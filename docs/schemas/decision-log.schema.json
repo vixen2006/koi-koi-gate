@@ -12,7 +12,7 @@
     "sessionId": {"type": "string"},
     "apiKeyId": {"type": ["string", "null"]},
     "botScore": {"type": "number", "minimum": 0, "maximum": 1},
-    "verdict": {"type": "string", "enum": ["PASS", "CHALLENGE", "BLOCK", "SLOW"]},
+    "verdict": {"type": "string", "enum": ["PASS", "CHALLENGE", "BLOCK", "THROTTLE"]},
     "topReasons": {
       "type": "array",
       "minItems": 1,

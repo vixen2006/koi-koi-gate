@@ -42,6 +42,9 @@ class RedisTrafficRecorderIntegrationTest {
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", REDIS::getFirstMappedPort);
         registry.add("koikoi.traffic.hash-secret", () -> "test-only-hmac-secret");
+        registry.add(
+                "koikoi.tokens.signing-secret",
+                () -> "redis-integration-test-signing-secret-at-least-32");
     }
 
     @BeforeEach

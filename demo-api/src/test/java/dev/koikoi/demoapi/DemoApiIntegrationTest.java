@@ -18,7 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -29,6 +32,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DemoApiIntegrationTest {
+
+    private static final String INTERNAL_TOKEN =
+            "demo-api-integration-test-internal-token-at-least-32";
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
@@ -51,6 +57,9 @@ class DemoApiIntegrationTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add(
+                "koikoi.decision-logs.internal-token",
+                () -> INTERNAL_TOKEN);
     }
 
     @Test
@@ -64,6 +73,39 @@ class DemoApiIntegrationTest {
                     assertThat(body.status()).isEqualTo("UP");
                     assertThat(body.database()).isEqualTo("ready");
                 });
+    }
+
+    @Test
+    void persistsSanitizedDecisionLogRecords() {
+        var decision = new dev.koikoi.demoapi.decisions.DecisionLogRequest(
+                UUID.randomUUID(),
+                java.time.Instant.now(),
+                "198.51.100.27",
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                null,
+                0.74,
+                "CHALLENGE",
+                List.of("Short request gaps"),
+                "RULES",
+                null);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-Gateway-Internal-Token", INTERNAL_TOKEN);
+
+        var response = restTemplate.postForEntity(
+                "/_internal/decision-logs",
+                new HttpEntity<>(decision, headers),
+                Void.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM decision_logs WHERE decision_id = ?",
+                Integer.class,
+                decision.decisionId())).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT top_reasons::text FROM decision_logs WHERE decision_id = ?",
+                String.class,
+                decision.decisionId())).isEqualTo("[\"Short request gaps\"]");
     }
 
     @Test

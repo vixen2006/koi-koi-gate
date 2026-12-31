@@ -3,6 +3,7 @@ target/
 build/
 dist/
 gateway/src/main/resources/static/_koi/
+gateway/src/main/resources/static/dashboard/
 
 # Node.js
 node_modules/

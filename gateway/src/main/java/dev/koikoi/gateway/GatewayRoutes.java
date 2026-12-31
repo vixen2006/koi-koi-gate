@@ -17,6 +17,9 @@ public class GatewayRoutes {
                 .route("demo-api", route -> route
                         .path("/api/**")
                         .uri(demoApiUrl))
+                .route("dashboard-api", route -> route
+                        .path("/dashboard-api/**")
+                        .uri(demoApiUrl))
                 .build();
     }
 }

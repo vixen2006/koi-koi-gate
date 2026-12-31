@@ -35,6 +35,8 @@ class DemoApiIntegrationTest {
 
     private static final String INTERNAL_TOKEN =
             "demo-api-integration-test-internal-token-at-least-32";
+    private static final String DASHBOARD_TOKEN =
+            "demo-api-integration-test-dashboard-token-at-least-32";
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
@@ -60,6 +62,7 @@ class DemoApiIntegrationTest {
         registry.add(
                 "koikoi.decision-logs.internal-token",
                 () -> INTERNAL_TOKEN);
+        registry.add("koikoi.dashboard.api-token", () -> DASHBOARD_TOKEN);
     }
 
     @Test
@@ -106,6 +109,48 @@ class DemoApiIntegrationTest {
                 "SELECT top_reasons::text FROM decision_logs WHERE decision_id = ?",
                 String.class,
                 decision.decisionId())).isEqualTo("[\"Short request gaps\"]");
+    }
+
+    @Test
+    void exposesRecentDecisionLogsWithoutIdentityFingerprintsToDashboard() throws Exception {
+        var decision = new dev.koikoi.demoapi.decisions.DecisionLogRequest(
+                UUID.randomUUID(),
+                java.time.Instant.now(),
+                "198.51.100.27",
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "a".repeat(64),
+                0.74,
+                "CHALLENGE",
+                List.of("Short request gaps"),
+                "RULES",
+                null);
+        HttpHeaders writeHeaders = new HttpHeaders();
+        writeHeaders.setContentType(MediaType.APPLICATION_JSON);
+        writeHeaders.set("X-Gateway-Internal-Token", INTERNAL_TOKEN);
+        var writeResponse = restTemplate.postForEntity(
+                "/_internal/decision-logs",
+                new HttpEntity<>(decision, writeHeaders),
+                Void.class);
+        assertThat(writeResponse.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+
+        HttpHeaders readHeaders = new HttpHeaders();
+        readHeaders.setBearerAuth(DASHBOARD_TOKEN);
+        var dashboardResponse = restTemplate.exchange(
+                "/dashboard-api/decision-logs?limit=10",
+                org.springframework.http.HttpMethod.GET,
+                new HttpEntity<>(readHeaders),
+                JsonNode.class);
+
+        assertThat(dashboardResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        JsonNode dashboard = dashboardResponse.getBody();
+        assertThat(dashboard).isNotNull();
+        assertThat(dashboard.path("totalDecisions").asLong()).isGreaterThanOrEqualTo(1);
+        JsonNode loggedDecision = dashboard.path("recentDecisions").findValue("decisionId");
+        assertThat(loggedDecision.asText()).isEqualTo(decision.decisionId().toString());
+        assertThat(dashboard.toString())
+                .doesNotContain("198.51.100.27")
+                .doesNotContain(decision.sessionId())
+                .doesNotContain("a".repeat(64));
     }
 
     @Test

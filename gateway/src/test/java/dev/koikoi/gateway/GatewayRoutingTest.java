@@ -97,6 +97,17 @@ class GatewayRoutingTest {
     }
 
     @Test
+    void forwardsDashboardApiRequestsToDemoApi() {
+        webTestClient.get()
+                .uri("http://localhost:" + gatewayPort + "/dashboard-api/decision-logs")
+                .header("Authorization", "Bearer dashboard-read-token")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .value(body -> assertThat(body).isEqualTo("demo-api-response"));
+    }
+
+    @Test
     void returnsContractCompatibleChallengeForSuspiciousApiRequest() {
         TrafficSignals suspiciousSignals =
                 new TrafficSignals(10, 9, 100, 0, 1, 0, 0, 1, 100, 100, 0);
@@ -262,10 +273,30 @@ class GatewayRoutingTest {
                         .contains("/_koi/assets/"));
     }
 
+    @Test
+    void servesTheBuiltDecisionDashboardFromTheGateway() {
+        webTestClient.get()
+                .uri("http://localhost:" + gatewayPort + "/dashboard/")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().contentTypeCompatibleWith(org.springframework.http.MediaType.TEXT_HTML)
+                .expectBody(String.class)
+                .value(body -> assertThat(body)
+                        .contains("Decision dashboard")
+                        .contains("/dashboard/assets/"));
+    }
+
     private static HttpServer startUpstream() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/api", exchange -> {
+                byte[] response = "demo-api-response".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, response.length);
+                try (var output = exchange.getResponseBody()) {
+                    output.write(response);
+                }
+            });
+            server.createContext("/dashboard-api", exchange -> {
                 byte[] response = "demo-api-response".getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, response.length);
                 try (var output = exchange.getResponseBody()) {

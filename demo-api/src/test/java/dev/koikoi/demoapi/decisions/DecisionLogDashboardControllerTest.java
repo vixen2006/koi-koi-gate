@@ -71,4 +71,43 @@ class DecisionLogDashboardControllerTest {
                         .isEqualTo(HttpStatus.BAD_REQUEST));
         verifyNoInteractions(service);
     }
+
+    @Test
+    void exportsSelectedRangeAsAPrivacySafeCsvDownload() {
+        DecisionLogDashboardService service = mock(DecisionLogDashboardService.class);
+        DecisionLogDashboardController controller =
+                new DecisionLogDashboardController(service, DASHBOARD_TOKEN);
+        org.mockito.Mockito.when(service.exportCsv(1000, DecisionLogTimeRange.LAST_7_DAYS))
+                .thenReturn("decision_id,timestamp,bot_score,verdict,top_reasons,decider,model_version\n");
+
+        var result = controller.exportDecisionLogs(
+                "Bearer " + DASHBOARD_TOKEN,
+                1000,
+                DecisionLogTimeRange.LAST_7_DAYS);
+
+        assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(result.getHeaders().getContentType().toString())
+                .startsWith("text/csv");
+        assertThat(result.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(result.getHeaders().getFirst("Content-Disposition"))
+                .contains("koi-koi-decisions-last_7_days.csv");
+        assertThat(result.getBody()).startsWith("decision_id,");
+        verify(service).exportCsv(1000, DecisionLogTimeRange.LAST_7_DAYS);
+    }
+
+    @Test
+    void rejectsExportLimitsOutsideTheSupportedRange() {
+        DecisionLogDashboardService service = mock(DecisionLogDashboardService.class);
+        DecisionLogDashboardController controller =
+                new DecisionLogDashboardController(service, DASHBOARD_TOKEN);
+
+        assertThatThrownBy(() -> controller.exportDecisionLogs(
+                "Bearer " + DASHBOARD_TOKEN,
+                1001,
+                DecisionLogTimeRange.ALL_TIME))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(exception -> assertThat(((ResponseStatusException) exception).getStatusCode())
+                        .isEqualTo(HttpStatus.BAD_REQUEST));
+        verifyNoInteractions(service);
+    }
 }

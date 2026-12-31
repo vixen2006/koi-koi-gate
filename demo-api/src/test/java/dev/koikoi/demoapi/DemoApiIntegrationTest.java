@@ -264,6 +264,11 @@ class DemoApiIntegrationTest {
                     org.springframework.http.HttpMethod.GET,
                     request,
                     JsonNode.class);
+            var csvResponse = restTemplate.exchange(
+                    "/dashboard-api/decision-logs/export.csv?limit=1000&range=LAST_7_DAYS",
+                    org.springframework.http.HttpMethod.GET,
+                    request,
+                    String.class);
 
             assertThat(recentResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(recentResponse.getBody()).isNotNull();
@@ -276,6 +281,17 @@ class DemoApiIntegrationTest {
             assertThat(allTimeResponse.getBody()).isNotNull();
             assertThat(allTimeResponse.getBody().path("totalDecisions").asLong())
                     .isEqualTo(allTimeTotalBefore + 2);
+            assertThat(csvResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(csvResponse.getHeaders().getContentType().toString())
+                    .startsWith("text/csv");
+            assertThat(csvResponse.getHeaders().getCacheControl()).isEqualTo("no-store");
+            assertThat(csvResponse.getBody())
+                    .isNotNull()
+                    .startsWith("decision_id,timestamp,bot_score,verdict,top_reasons,decider,model_version\n")
+                    .contains(recentDecisionId.toString())
+                    .doesNotContain(expiredDecisionId.toString())
+                    .doesNotContain("198.51.100.31")
+                    .doesNotContain("198.51.100.32");
 
             var invalidRangeResponse = restTemplate.exchange(
                     "/dashboard-api/decision-logs?limit=10&range=UNSUPPORTED",

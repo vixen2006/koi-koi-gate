@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
@@ -77,6 +78,47 @@ public class DecisionLogDashboardService {
                 totals.averageScore(),
                 verdictCounts,
                 recentDecisions);
+    }
+
+    public String exportCsv(int limit, DecisionLogTimeRange range) {
+        Instant cutoff = range.cutoffFrom(Instant.now());
+        String timeFilter = cutoff == null ? "" : " WHERE timestamp >= ? ";
+        Object[] parameters = cutoff == null
+                ? new Object[] {limit}
+                : new Object[] {Timestamp.from(cutoff), limit};
+        List<DecisionLogSummary> decisions = jdbcTemplate.query(
+                """
+                SELECT decision_id, timestamp, bot_score, verdict, top_reasons::text AS top_reasons,
+                       decider, model_version
+                FROM decision_logs
+                """ + timeFilter + """
+                ORDER BY timestamp DESC, decision_id DESC
+                LIMIT ?
+                """,
+                (resultSet, rowNum) -> toSummary(resultSet),
+                parameters);
+
+        StringBuilder csv = new StringBuilder(
+                "decision_id,timestamp,bot_score,verdict,top_reasons,decider,model_version\n");
+        for (DecisionLogSummary decision : decisions) {
+            csv.append(csvField(decision.decisionId().toString())).append(',')
+                    .append(csvField(decision.timestamp().toString())).append(',')
+                    .append(csvField(Double.toString(decision.botScore()))).append(',')
+                    .append(csvField(decision.verdict())).append(',')
+                    .append(csvField(decision.topReasons().stream()
+                            .collect(Collectors.joining("; ")))).append(',')
+                    .append(csvField(decision.decider())).append(',')
+                    .append(csvField(decision.modelVersion())).append('\n');
+        }
+        return csv.toString();
+    }
+
+    private String csvField(Object value) {
+        String text = value == null ? "" : value.toString();
+        if (text.indexOf(',') < 0 && text.indexOf('"') < 0 && text.indexOf('\n') < 0) {
+            return text;
+        }
+        return "\"" + text.replace("\"", "\"\"") + "\"";
     }
 
     private DecisionLogSummary toSummary(ResultSet resultSet) throws SQLException {

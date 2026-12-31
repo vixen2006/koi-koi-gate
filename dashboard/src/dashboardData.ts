@@ -33,6 +33,10 @@ export function dashboardSummaryUrl(range: DashboardTimeRange): string {
   return `/dashboard-api/decision-logs?limit=100&range=${range}`;
 }
 
+export function dashboardCsvUrl(range: DashboardTimeRange): string {
+  return `/dashboard-api/decision-logs/export.csv?limit=1000&range=${range}`;
+}
+
 export const verdictColors: Record<DecisionVerdict, string> = {
   PASS: "#18866d",
   CHALLENGE: "#c58b2a",

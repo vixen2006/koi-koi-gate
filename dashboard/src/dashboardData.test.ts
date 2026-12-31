@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { dashboardSummaryUrl, dashboardTimeRanges, parseDashboardSummary } from "./dashboardData";
+import {
+  dashboardCsvUrl,
+  dashboardSummaryUrl,
+  dashboardTimeRanges,
+  parseDashboardSummary,
+} from "./dashboardData";
 
 describe("dashboardSummaryUrl", () => {
   it("requests the selected supported time range", () => {
     for (const range of dashboardTimeRanges) {
       expect(dashboardSummaryUrl(range))
         .toBe(`/dashboard-api/decision-logs?limit=100&range=${range}`);
+    }
+  });
+});
+
+describe("dashboardCsvUrl", () => {
+  it("requests a bounded export for the selected supported time range", () => {
+    for (const range of dashboardTimeRanges) {
+      expect(dashboardCsvUrl(range))
+        .toBe(`/dashboard-api/decision-logs/export.csv?limit=1000&range=${range}`);
     }
   });
 });

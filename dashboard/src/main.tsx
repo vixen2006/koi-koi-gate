@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from "re
 import { createRoot } from "react-dom/client";
 import {
   dashboardSummaryUrl,
+  dashboardCsvUrl,
   dashboardTimeRangeDescriptions,
   dashboardTimeRangeLabels,
   dashboardTimeRanges,
@@ -27,6 +28,7 @@ function App() {
   const [selectedVerdict, setSelectedVerdict] = useState<DecisionVerdict | "ALL">("ALL");
   const [selectedTimeRange, setSelectedTimeRange] = useState<DashboardTimeRange>("ALL_TIME");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (!token) return undefined;
@@ -95,6 +97,36 @@ function App() {
     setError("");
   }
 
+  async function exportCsv() {
+    if (!token || exporting) return;
+    setExporting(true);
+    setError("");
+    try {
+      const response = await fetch(dashboardCsvUrl(selectedTimeRange), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error("Dashboard token was rejected. Check the configured read-only token.");
+        }
+        throw new Error(`CSV export returned HTTP ${response.status}.`);
+      }
+      const blob = await response.blob();
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.download = `koi-koi-decisions-${selectedTimeRange.toLowerCase()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(downloadUrl);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : "CSV export failed.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -104,6 +136,9 @@ function App() {
         </a>
         {token ? (
           <div className="header-actions">
+            <button className="button button-outline" onClick={() => void exportCsv()} disabled={exporting}>
+              {exporting ? "Exporting…" : "Export CSV"}
+            </button>
             <button className="button button-quiet" onClick={() => setRefreshKey((key) => key + 1)}>
               Refresh data
             </button>

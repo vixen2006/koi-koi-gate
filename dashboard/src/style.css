@@ -45,6 +45,7 @@ button { cursor: pointer; }
 .button-primary:hover { background: #176f5c; }
 .button-outline { border: 1px solid #dce5de; background: #fff; color: #43544e; }
 .button-quiet { background: transparent; color: #467267; }
+.button:disabled { cursor: wait; opacity: .65; transform: none; }
 
 .page-heading { display: flex; justify-content: space-between; align-items: end; padding: 39px 0 25px; }
 .heading-tools { display: flex; align-items: center; gap: 16px; }

@@ -90,6 +90,13 @@ jobs:
             --header "Authorization: Bearer ${dashboard_token}" \
             "$dashboard_api" |
             python -c 'import json,sys; data=json.load(sys.stdin); assert data["totalDecisions"] >= 1; assert all(not ({"clientIp", "sessionId", "apiKeyId"} & decision.keys()) for decision in data["recentDecisions"])'
+          csv_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            'http://127.0.0.1:8080/dashboard-api/decision-logs/export.csv?limit=1000&range=LAST_7_DAYS')"
+          test "$csv_status" = 401
+          curl --fail --silent --show-error \
+            --header "Authorization: Bearer ${dashboard_token}" \
+            'http://127.0.0.1:8080/dashboard-api/decision-logs/export.csv?limit=1000&range=LAST_7_DAYS' |
+            python -c 'import sys; csv=sys.stdin.read(); lines=csv.splitlines(); assert lines[0] == "decision_id,timestamp,bot_score,verdict,top_reasons,decider,model_version"; assert all("clientIp" not in line and "sessionId" not in line and "apiKeyId" not in line for line in lines)'
       - name: Stop local stack
         if: always()
         run: docker compose --env-file .env.example -f infra/docker-compose.yml down --volumes --remove-orphans

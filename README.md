@@ -21,7 +21,7 @@ Implementation starts from the API contract in `docs/api-contract.md` and follow
 
 ## Continuous integration
 
-GitHub Actions runs tests and production builds for the game, dashboard, and bots, verifies the Java backend, validates the Compose configuration, and builds the gateway and demo API images. ML remains outside this workflow.
+GitHub Actions runs tests and production builds for the game, dashboard, and bots, verifies the Java backend, then starts the Compose stack and smoke-tests gateway routing, database readiness, and dashboard authorization/privacy. ML remains outside this workflow.
 
 ## Local backend
 

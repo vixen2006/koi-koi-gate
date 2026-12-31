@@ -149,6 +149,8 @@ The read-only dashboard is served by the gateway at `GET /dashboard/`. Its same-
 The dashboard may download the same bounded, privacy-safe view as a CSV:
 `GET /dashboard-api/decision-logs/export.csv?limit=1000&range=ALL_TIME`. It requires the dashboard bearer token, accepts the same range values, and returns `text/csv` with `Cache-Control: no-store`. The export limit must be between 1 and 1000. CSV columns are `decision_id`, `timestamp`, `bot_score`, `verdict`, `top_reasons`, `decider`, and `model_version`; identity fingerprints and credentials are never included.
 
+The dashboard summary also includes `trendPoints`, grouped by hour for `LAST_24_HOURS` and by day for `LAST_7_DAYS`, `LAST_30_DAYS`, and `ALL_TIME`. Each point contains a `bucketStart` and verdict counts. The series is derived only from non-identity decision evidence and is bounded to the selected time range.
+
 ## Reject cases
 
 - `400 Bad Request`: malformed events or missing fields

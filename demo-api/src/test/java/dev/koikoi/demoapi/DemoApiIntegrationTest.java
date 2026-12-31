@@ -277,6 +277,11 @@ class DemoApiIntegrationTest {
             assertThat(recentResponse.getBody().path("recentDecisions").toString())
                     .contains(recentDecisionId.toString())
                     .doesNotContain(expiredDecisionId.toString());
+            assertThat(recentResponse.getBody().path("trendPoints").isArray()).isTrue();
+            assertThat(recentResponse.getBody().path("trendPoints").toString())
+                    .doesNotContain("198.51.")
+                    .doesNotContain("sessionId")
+                    .doesNotContain("apiKeyId");
             assertThat(allTimeResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(allTimeResponse.getBody()).isNotNull();
             assertThat(allTimeResponse.getBody().path("totalDecisions").asLong())

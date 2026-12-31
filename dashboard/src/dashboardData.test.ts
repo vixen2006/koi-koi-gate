@@ -39,6 +39,10 @@ describe("parseDashboardSummary", () => {
         decider: "RULES",
         modelVersion: null,
       }],
+      trendPoints: [{
+        bucketStart: "2026-12-31T10:00:00Z",
+        verdictCounts: { CHALLENGE: 1 },
+      }],
     });
 
     expect(summary?.verdictCounts).toEqual({
@@ -48,6 +52,7 @@ describe("parseDashboardSummary", () => {
       BLOCK: 0,
     });
     expect(summary?.recentDecisions).toHaveLength(1);
+    expect(summary?.trendPoints).toHaveLength(1);
   });
 
   it("rejects malformed or privacy-expanded API responses", () => {

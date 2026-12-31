@@ -59,6 +59,12 @@ export interface DashboardSummary {
   averageBotScore: number;
   verdictCounts: Record<DecisionVerdict, number>;
   recentDecisions: DecisionSummary[];
+  trendPoints: DecisionTrendPoint[];
+}
+
+export interface DecisionTrendPoint {
+  bucketStart: string;
+  verdictCounts: Record<DecisionVerdict, number>;
 }
 
 const decisionKeys = [
@@ -118,7 +124,8 @@ export function parseDashboardSummary(value: unknown): DashboardSummary | null {
     || value.averageBotScore < 0
     || value.averageBotScore > 1
     || !isRecord(value.verdictCounts)
-    || !Array.isArray(value.recentDecisions)) {
+    || !Array.isArray(value.recentDecisions)
+    || (value.trendPoints !== undefined && !Array.isArray(value.trendPoints))) {
     return null;
   }
 
@@ -146,10 +153,39 @@ export function parseDashboardSummary(value: unknown): DashboardSummary | null {
     recentDecisions.push(decision);
   }
 
+  const trendPoints: DecisionTrendPoint[] = [];
+  for (const entry of value.trendPoints ?? []) {
+    if (!isRecord(entry)
+      || typeof entry.bucketStart !== "string"
+      || Number.isNaN(Date.parse(entry.bucketStart))
+      || !isRecord(entry.verdictCounts)) {
+      return null;
+    }
+    const trendCounts: Record<DecisionVerdict, number> = {
+      PASS: 0,
+      CHALLENGE: 0,
+      THROTTLE: 0,
+      BLOCK: 0,
+    };
+    for (const verdict of verdicts) {
+      const count = entry.verdictCounts[verdict];
+      if (count !== undefined
+        && (typeof count !== "number" || !Number.isInteger(count) || count < 0)) {
+        return null;
+      }
+      trendCounts[verdict] = typeof count === "number" ? count : 0;
+    }
+    trendPoints.push({
+      bucketStart: entry.bucketStart,
+      verdictCounts: trendCounts,
+    });
+  }
+
   return {
     totalDecisions: value.totalDecisions,
     averageBotScore: value.averageBotScore,
     verdictCounts,
     recentDecisions,
+    trendPoints,
   };
 }

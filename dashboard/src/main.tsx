@@ -17,6 +17,7 @@ import {
 import "./style.css";
 
 const DecisionChart = lazy(() => import("./DecisionChart"));
+const DecisionTrendChart = lazy(() => import("./DecisionTrendChart"));
 
 function App() {
   const [tokenInput, setTokenInput] = useState("");
@@ -266,6 +267,21 @@ function App() {
                     ))}
                   </ul>
                 </article>
+              </section>
+
+              <section className="panel trend-panel">
+                <div className="panel-heading">
+                  <div>
+                    <p className="eyebrow">VOLUME OVER TIME</p>
+                    <h2>Decision trend</h2>
+                  </div>
+                  <span className="subtle-label">
+                    {selectedTimeRange === "LAST_24_HOURS" ? "HOURLY" : "DAILY"}
+                  </span>
+                </div>
+                <Suspense fallback={<div className="trend-chart-wrap chart-loading">Preparing trend…</div>}>
+                  <DecisionTrendChart points={summary.trendPoints} range={selectedTimeRange} />
+                </Suspense>
               </section>
 
               <section className="panel table-panel">

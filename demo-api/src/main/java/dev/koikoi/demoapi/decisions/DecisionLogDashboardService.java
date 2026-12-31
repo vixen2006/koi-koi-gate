@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -72,12 +73,35 @@ public class DecisionLogDashboardService {
                 cutoff == null
                         ? new Object[] {limit}
                         : new Object[] {Timestamp.from(cutoff), limit});
+        String trendExpression = switch (range) {
+            case LAST_24_HOURS -> "hour";
+            case LAST_7_DAYS, LAST_30_DAYS, ALL_TIME -> "day";
+        };
+        Map<Instant, LinkedHashMap<String, Long>> trendBuckets = new LinkedHashMap<>();
+        String trendSql =
+                "SELECT date_trunc('" + trendExpression + "', timestamp) AS bucket, "
+                        + "verdict, COUNT(*) AS total "
+                        + "FROM decision_logs"
+                        + timeFilter
+                        + " GROUP BY bucket, verdict ORDER BY bucket ASC";
+        jdbcTemplate.query(
+                trendSql,
+                (RowCallbackHandler) resultSet -> {
+                    Instant bucket = resultSet.getTimestamp("bucket").toInstant();
+                    trendBuckets.computeIfAbsent(bucket, ignored -> new java.util.LinkedHashMap<>())
+                            .put(resultSet.getString("verdict"), resultSet.getLong("total"));
+                },
+                timeParameters);
+        List<DecisionLogTrendPoint> trends = trendBuckets.entrySet().stream()
+                .map(entry -> new DecisionLogTrendPoint(entry.getKey(), entry.getValue()))
+                .toList();
 
         return new DecisionLogDashboardResponse(
                 totals.total(),
                 totals.averageScore(),
                 verdictCounts,
-                recentDecisions);
+                recentDecisions,
+                trends);
     }
 
     public String exportCsv(int limit, DecisionLogTimeRange range) {

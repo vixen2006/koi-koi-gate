@@ -39,6 +39,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: npm
+          cache-dependency-path: |
+            game/package-lock.json
+            dashboard/package-lock.json
+      - name: Build game assets for gateway tests
+        working-directory: game
+        run: npm ci && npm run build
+      - name: Build dashboard assets for gateway tests
+        working-directory: dashboard
+        run: npm ci && npm run build
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

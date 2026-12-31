@@ -66,10 +66,29 @@ jobs:
     needs: [web, backend]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
       - name: Validate Compose configuration
-        run: docker compose --env-file .env.example -f infra/docker-compose.yml config --quiet
+        run: |
+          docker compose --env-file .env.example -f infra/docker-compose.yml config --quiet
+          docker compose --env-file .env.example -f infra/docker-compose.yml -f infra/docker-compose.e2e.yml config --quiet
+      - name: Validate monitoring rules
+        run: |
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/infra:/etc/prometheus" prom/prometheus:v3.1.0 \
+            check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/infra:/etc/prometheus" prom/prometheus:v3.1.0 \
+            check rules /etc/prometheus/prometheus-rules.yml
+          docker run --rm --entrypoint /bin/amtool \
+            -v "$PWD/infra/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" \
+            prom/alertmanager:v0.27.0 check-config /etc/alertmanager/alertmanager.yml
       - name: Build gateway and demo API images
         run: docker compose --env-file .env.example -f infra/docker-compose.yml build gateway demo-api
+      - name: Build bounded load probe
+        working-directory: bots
+        run: npm ci && npm run build
       - name: Start local stack
         run: docker compose --env-file .env.example -f infra/docker-compose.yml up -d
       - name: Smoke-test gateway, database, and dashboard authorization
@@ -90,6 +109,9 @@ jobs:
           done
 
           python -c 'import json; response=json.load(open("ping.json")); assert response == {"service": "demo-api", "status": "UP", "database": "ready"}'
+          docker run --rm --network host \
+            -v "$PWD/bots/dist:/scripts:ro" \
+            grafana/k6 run -e KOIKOI_BOT_TARGET_URL=http://127.0.0.1:8080 /scripts/k6-smoke.js
           unknown_challenge_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
             --header 'X-KoiKoi-Session: ci-e2e-session' \
             'http://127.0.0.1:8080/_koi/challenges/not-a-uuid')"
@@ -102,12 +124,6 @@ jobs:
           curl --fail --silent --show-error \
             --output /dev/null http://127.0.0.1:8080/dashboard/
 
-          curl --fail --silent --show-error \
-            --output gateway-metrics.txt http://127.0.0.1:8080/actuator/prometheus
-          grep -F 'jvm_memory_used_bytes' gateway-metrics.txt
-          curl --fail --silent --show-error \
-            --output demo-api-metrics.txt http://127.0.0.1:8081/actuator/prometheus
-          grep -F 'jvm_memory_used_bytes' demo-api-metrics.txt
           for attempt in {1..30}; do
             if curl --fail --silent --show-error \
               --output prometheus-health.txt http://127.0.0.1:9090/-/healthy; then
@@ -120,6 +136,20 @@ jobs:
             sleep 2
           done
           grep -F 'Prometheus Server is Healthy' prometheus-health.txt
+          for job in gateway demo-api; do
+            for attempt in {1..30}; do
+              if curl --fail --silent --show-error \
+                "http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22${job}%22%7D" |
+                python -c 'import json,sys; result=json.load(sys.stdin)["data"]["result"]; assert result and result[0]["value"][1] == "1"'; then
+                break
+              fi
+              if [[ "$attempt" == 30 ]]; then
+                echo "Prometheus did not report ${job} as healthy" >&2
+                exit 1
+              fi
+              sleep 2
+            done
+          done
           for attempt in {1..30}; do
             if curl --fail --silent --show-error \
               --output grafana-health.json http://127.0.0.1:3000/api/health; then
@@ -144,6 +174,20 @@ jobs:
             sleep 2
           done
           grep -F 'OK' alertmanager-health.txt
+          docker compose --env-file .env.example -f infra/docker-compose.yml -f infra/docker-compose.e2e.yml up -d gateway
+          for attempt in {1..30}; do
+            if docker compose --env-file .env.example -f infra/docker-compose.yml -f infra/docker-compose.e2e.yml \
+              exec -T gateway wget -q -O - http://127.0.0.1:8082/actuator/health |
+              grep -q '"status":"UP"'; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then
+              echo "Gateway with deterministic challenge policy did not become healthy" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          node scripts/challenge-e2e.mjs
 
           dashboard_api=http://127.0.0.1:8080/dashboard-api/decision-logs?limit=1
           unauthorized_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$dashboard_api")"
@@ -162,6 +206,65 @@ jobs:
             --header "Authorization: Bearer ${dashboard_token}" \
             'http://127.0.0.1:8080/dashboard-api/decision-logs/export.csv?limit=1000&range=LAST_7_DAYS' |
             python -c 'import sys; csv=sys.stdin.read(); lines=csv.splitlines(); assert lines[0] == "decision_id,timestamp,bot_score,verdict,top_reasons,decider,model_version"; assert all("clientIp" not in line and "sessionId" not in line and "apiKeyId" not in line for line in lines)'
+      - name: Verify PostgreSQL backup and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          backup="$RUNNER_TEMP/koikoi-backup.sql"
+          docker compose --env-file .env.example -f infra/docker-compose.yml exec -T postgres \
+            pg_dump -U koikoi -d koikoi --clean --if-exists --no-owner --no-privileges > "$backup"
+          test -s "$backup"
+          docker compose --env-file .env.example -f infra/docker-compose.yml exec -T postgres \
+            createdb -U koikoi koikoi_restore_check
+          docker compose --env-file .env.example -f infra/docker-compose.yml exec -T postgres \
+            psql -v ON_ERROR_STOP=1 -U koikoi -d koikoi_restore_check < "$backup"
+          restored="$(docker compose --env-file .env.example -f infra/docker-compose.yml exec -T postgres \
+            psql -At -U koikoi -d koikoi_restore_check -c 'SELECT count(*) FROM decision_logs')"
+          test "$restored" -ge 1
+          docker compose --env-file .env.example -f infra/docker-compose.yml exec -T postgres \
+            dropdb -U koikoi koikoi_restore_check
+      - name: Verify Redis and PostgreSQL fail closed
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker compose --env-file .env.example -f infra/docker-compose.yml stop redis
+          redis_failure_status="$(curl --silent --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            'http://127.0.0.1:8080/api/v1/ping' || true)"
+          if [[ "$redis_failure_status" == 2?? ]]; then
+            echo "Gateway forwarded a protected request while Redis was unavailable" >&2
+            exit 1
+          fi
+          docker compose --env-file .env.example -f infra/docker-compose.yml start redis
+          for attempt in {1..30}; do
+            if docker compose --env-file .env.example -f infra/docker-compose.yml exec -T redis redis-cli ping 2>/dev/null | grep -q PONG; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then
+              echo "Redis did not recover" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+
+          docker compose --env-file .env.example -f infra/docker-compose.yml stop postgres
+          postgres_failure_status="$(curl --silent --max-time 15 --output /dev/null --write-out '%{http_code}' \
+            'http://127.0.0.1:8080/api/v1/ping' || true)"
+          if [[ "$postgres_failure_status" == 2?? ]]; then
+            echo "Gateway forwarded a protected request while PostgreSQL was unavailable" >&2
+            exit 1
+          fi
+          docker compose --env-file .env.example -f infra/docker-compose.yml start postgres
+          for attempt in {1..30}; do
+            if docker compose --env-file .env.example -f infra/docker-compose.yml exec -T postgres pg_isready -U koikoi -d koikoi; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then
+              echo "PostgreSQL did not recover" >&2
+              exit 1
+            fi
+            sleep 2
+          done
       - name: Stop local stack
         if: always()
-        run: docker compose --env-file .env.example -f infra/docker-compose.yml down --volumes --remove-orphans
+        run: docker compose --env-file .env.example -f infra/docker-compose.yml -f infra/docker-compose.e2e.yml down --volumes --remove-orphans

@@ -110,6 +110,19 @@ class ChallengeServiceTest {
 
     @Test
     void advancesTheRoundOnlyAfterAValidServerReplay() throws JsonProcessingException {
+        ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
+        ReactiveStringRedisTemplate redisTemplate = mock(ReactiveStringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ReactiveValueOperations<String, String> values = mock(ReactiveValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(values);
+        doReturn(Flux.just(1L)).when(redisTemplate)
+                .execute(any(RedisScript.class), any(), any(Object[].class));
+
+        ChallengeService service = new ChallengeService(
+                redisTemplate,
+                objectMapper,
+                new ChallengeProperties(),
+                mock(PassTokenService.class));
         Instant now = Instant.now();
         ChallengeState state = new ChallengeState(
                 "42a6b5d2-2d8e-4e77-9bf5-4f36f6e8c122",
@@ -123,21 +136,8 @@ class ChallengeServiceTest {
                 BINDING_HASH,
                 0.675,
                 List.of("Regular request timing"));
-        ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
-        String serialized = objectMapper.writeValueAsString(state);
-        ReactiveStringRedisTemplate redisTemplate = mock(ReactiveStringRedisTemplate.class);
-        @SuppressWarnings("unchecked")
-        ReactiveValueOperations<String, String> values = mock(ReactiveValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(values);
-        when(values.get("koikoi:challenge:" + state.id())).thenReturn(Mono.just(serialized));
-        doReturn(Flux.just(1L)).when(redisTemplate)
-                .execute(any(RedisScript.class), any(), any(Object[].class));
-
-        ChallengeService service = new ChallengeService(
-                redisTemplate,
-                objectMapper,
-                new ChallengeProperties(),
-                mock(PassTokenService.class));
+        when(values.get("koikoi:challenge:" + state.id()))
+                .thenReturn(Mono.just(objectMapper.writeValueAsString(state)));
         SolveRequest request = new SolveRequest(
                 1,
                 "mouse",

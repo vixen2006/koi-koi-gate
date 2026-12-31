@@ -34,6 +34,8 @@ services:
       dockerfile: demo-api/Dockerfile
     environment:
       SERVER_PORT: 8081
+      MANAGEMENT_SERVER_PORT: 8082
+      MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-koikoi}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-koikoi}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-koikoi-local}
@@ -46,7 +48,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8081/actuator/health | grep -q '\"status\":\"UP\"'"]
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -58,6 +60,8 @@ services:
       dockerfile: gateway/Dockerfile
     environment:
       SERVER_PORT: 8080
+      MANAGEMENT_SERVER_PORT: 8082
+      MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
       DEMO_API_URL: http://demo-api:8081
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -85,7 +89,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -126,8 +130,8 @@ services:
   grafana:
     image: grafana/grafana:11.5.1
     environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-koikoi-local}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?Set GRAFANA_ADMIN_USER in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
     ports:

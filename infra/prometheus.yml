@@ -16,10 +16,10 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs:
       - targets:
-          - gateway:8080
+          - gateway:8082
 
   - job_name: demo-api
     metrics_path: /actuator/prometheus
     static_configs:
       - targets:
-          - demo-api:8081
+          - demo-api:8082

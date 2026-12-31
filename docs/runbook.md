@@ -20,12 +20,14 @@ Verify `gateway`, `demo-api`, `postgres`, `redis`, `prometheus`, `grafana`, and 
 ## Health checks
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8080/actuator/health
-Invoke-RestMethod http://127.0.0.1:8081/actuator/health
+docker compose --env-file .env.example -f infra/docker-compose.yml ps
+Invoke-RestMethod 'http://127.0.0.1:9090/api/v1/query?query=up'
 Invoke-RestMethod http://127.0.0.1:9090/-/healthy
 Invoke-RestMethod http://127.0.0.1:9093/-/healthy
 Invoke-RestMethod http://127.0.0.1:3000/api/health
 ```
+
+Spring Boot management endpoints listen on private Compose port `8082`, which is not published to the host. Check application health through the Compose health status and Prometheus targets (`http://127.0.0.1:9090/targets`).
 
 ## PostgreSQL backup
 
@@ -58,6 +60,8 @@ docker compose --env-file .env.example -f infra/docker-compose.yml start redis
 
 Do not use `down -v` unless all local state is intentionally disposable.
 
+Protected requests fail closed: Redis traffic-recording errors stop gateway processing, and PostgreSQL decision-log write failures prevent protected requests from being forwarded. Restore the unavailable dependency and verify health before retrying. Redis AOF persists its expiring challenge/counter state; PostgreSQL remains authoritative for decision history.
+
 ## Alert response
 
 1. Check Prometheus targets.
@@ -66,6 +70,12 @@ Do not use `down -v` unless all local state is intentionally disposable.
 4. Use Grafana to correlate JVM, request, and decision volume.
 5. Use Alertmanager for active and resolved alert state.
 6. Preserve logs and metric snapshots before restarting services.
+
+Alertmanager currently retains and displays alerts locally; it has no external email/chat receiver configured. Production deployments must configure a receiver, secret storage, delivery testing, and an on-call owner.
+
+## Production boundary
+
+The Compose configuration is for local development. It binds published ports to loopback and keeps Actuator on a private, unpublished port. For deployment, use unique managed secrets, TLS at a trusted ingress, firewall/network policies, authenticated monitoring access, restricted administrative ports, external alert routing, and managed database backups. Never deploy `.env.example` values.
 
 ## Stop and rollback
 

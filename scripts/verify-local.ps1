@@ -9,9 +9,9 @@ function Assert-HttpOk {
     Write-Output "$Name=HTTP $($response.StatusCode)"
 }
 
-Assert-HttpOk "Gateway" "http://127.0.0.1:8080/actuator/health"
-Assert-HttpOk "Demo API" "http://127.0.0.1:8081/actuator/health"
-Assert-HttpOk "Dashboard" "http://127.0.0.1:8080/dashboard/"
+Assert-HttpOk "Gateway" "http://127.0.0.1:8080/api/v1/ping"
+Assert-HttpOk "Decision dashboard" "http://127.0.0.1:8080/dashboard/"
+Assert-HttpOk "Demo API" "http://127.0.0.1:8081/api/v1/ping"
 Assert-HttpOk "Prometheus" "http://127.0.0.1:9090/-/healthy"
 Assert-HttpOk "Alertmanager" "http://127.0.0.1:9093/-/healthy"
 Assert-HttpOk "Grafana" "http://127.0.0.1:3000/api/health"

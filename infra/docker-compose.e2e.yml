@@ -1,0 +1,6 @@
+services:
+  gateway:
+    environment:
+      KOIKOI_PASS_THRESHOLD: 0
+      KOIKOI_THREE_ROUND_CHALLENGE_THRESHOLD: 0.000001
+      KOIKOI_HIGH_RISK_THRESHOLD: 1.0

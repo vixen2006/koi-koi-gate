@@ -33,10 +33,10 @@ Start the gateway, demo API, Redis, and PostgreSQL:
 docker compose --env-file .env.example -f infra/docker-compose.yml up --build
 ```
 
-The gateway and demo API expose Spring Boot health, metrics, and Prometheus endpoints:
+The gateway and demo API run Spring Boot health and Prometheus endpoints on a separate, un-published management port inside the Compose network. They are not exposed on the public application ports. Prometheus scrapes them internally:
 
-- `http://localhost:8080/actuator/prometheus`
-- `http://localhost:8081/actuator/prometheus`
+- `http://gateway:8082/actuator/prometheus`
+- `http://demo-api:8082/actuator/prometheus`
 
 The gateway records `koikoi_gateway_decisions_total` with a `verdict` label for PASS, CHALLENGE, BLOCK, and THROTTLE decisions. These endpoints provide local JVM, HTTP, database, Redis, and gateway telemetry for bounded monitoring; do not expose them publicly without access controls.
 
@@ -47,7 +47,7 @@ Stage 24 adds local Prometheus and Grafana services:
 - Provisioned dashboard: **Koi-Koi Gate Overview**
 - Grafana credentials: `admin` / `koikoi-local` from `.env.example`
 
-Prometheus scrapes gateway and demo API `/actuator/prometheus` endpoints every 15 seconds. Grafana is provisioned with that datasource and the local overview dashboard automatically. The services retain only local demo data; Prometheus keeps seven days and Grafana uses a named local volume.
+Prometheus scrapes gateway and demo API `/actuator/prometheus` endpoints every 15 seconds over the private Compose network. Grafana is provisioned with that datasource and the local overview dashboard automatically. The services retain only local demo data; Prometheus keeps seven days and Grafana uses a named local volume. All monitoring host ports bind to loopback. Set a unique `GRAFANA_ADMIN_PASSWORD` in a local `.env`; the checked-in example value is only for disposable local development and must never be reused in deployment.
 
 Stage 25 adds local Prometheus alert rules and Alertmanager:
 
@@ -57,7 +57,7 @@ Stage 25 adds local Prometheus alert rules and Alertmanager:
 - JVM heap-usage alerts for either Java service
 - Alert delivery is intentionally contained to local Alertmanager; no external notification channel or secret is configured
 
-Then open `http://localhost:8080/api/v1/ping`. The gateway should return the demo API status and database readiness. The services are also available directly at `http://localhost:8081` (demo API), `http://localhost:8080/actuator/health` (gateway health), and `http://localhost:8081/actuator/health` (demo API health).
+Then open `http://localhost:8080/api/v1/ping`. The gateway should return the demo API status and database readiness. The demo API is also available directly at `http://localhost:8081`. Actuator endpoints are not exposed on either application port; check target health through Prometheus at `http://localhost:9090/targets`.
 
 The local mock API provides:
 
@@ -91,7 +91,7 @@ $botDist = (Resolve-Path bots\dist).Path
 docker run --rm -v "${botDist}:/scripts" grafana/k6 run /scripts/k6-smoke.js
 ```
 
-The k6 test is limited to one virtual user, ten iterations, and 15 seconds maximum; it also stops sending requests after the gateway escalates. Both tools reject non-loopback targets. The default gateway is `http://127.0.0.1:8080` for Playwright and `http://host.docker.internal:8080` for k6 in Docker. Traffic scores aggregate by client IP, so local runs can affect later requests from the same machine until the counter TTL expires.
+The k6 test is limited to two virtual users, 20 shared iterations, and 20 seconds maximum; it also stops sending requests after each virtual user observes escalation. Both tools reject non-loopback targets. The default gateway is `http://127.0.0.1:8080` for Playwright and `http://host.docker.internal:8080` for k6 in Docker. Traffic scores aggregate by client IP, so local runs can affect later requests from the same machine until the counter TTL expires.
 
 Stop the services with `docker compose -f infra/docker-compose.yml down`; add `-v` only when you intend to remove the local Redis and PostgreSQL data.
 
@@ -104,3 +104,12 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-local.ps1
 ```
 
 PostgreSQL backup and operational recovery commands are documented in [docs/runbook.md](docs/runbook.md).
+
+To exercise challenge replay and token binding/reuse locally, use the test-only Compose overlay:
+
+```powershell
+docker compose --env-file .env.example -f infra/docker-compose.yml -f infra/docker-compose.e2e.yml up --build -d
+node scripts/challenge-e2e.mjs
+```
+
+The overlay challenges every protected request for the test. Return to normal thresholds with `docker compose --env-file .env.example -f infra/docker-compose.yml up -d`.

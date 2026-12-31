@@ -10,6 +10,9 @@ spring:
       port: ${REDIS_PORT:6379}
 
 management:
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:8082}
+    address: ${MANAGEMENT_SERVER_ADDRESS:0.0.0.0}
   endpoints:
     web:
       exposure:

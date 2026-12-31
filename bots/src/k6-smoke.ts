@@ -13,9 +13,9 @@ export const options = {
   scenarios: {
     local_smoke: {
       executor: "shared-iterations",
-      vus: 1,
-      iterations: 10,
-      maxDuration: "15s",
+      vus: 2,
+      iterations: 20,
+      maxDuration: "20s",
     },
   },
   thresholds: {
@@ -31,7 +31,7 @@ export default function runLocalSmoke(): void {
 
   const response = http.get(`${target}/api/v1/ping`, {
     headers: {
-      "X-KoiKoi-Session": `k6-local-${__VU}-${__ITER}`,
+      "X-KoiKoi-Session": `k6-local-${__VU}`,
     },
     timeout: "5s",
   });

@@ -19,6 +19,9 @@ koikoi:
     api-token: ${KOIKOI_DASHBOARD_API_TOKEN:}
 
 management:
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:8082}
+    address: ${MANAGEMENT_SERVER_ADDRESS:0.0.0.0}
   endpoints:
     web:
       exposure:

@@ -1,0 +1,24 @@
+{
+  "name": "koi-koi-local-bots",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "burst": "node src/traffic-simulator.ts burst",
+    "paced": "node src/traffic-simulator.ts paced",
+    "build": "tsc --noEmit && esbuild src/k6-smoke.ts --bundle --platform=neutral --format=esm --external:k6 --external:k6/http --outfile=dist/k6-smoke.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "playwright": "^1.58.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

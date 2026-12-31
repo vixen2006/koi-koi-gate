@@ -8,7 +8,7 @@ Koi-Koi Gate is an open API gateway that challenges suspicious traffic with a fl
 - `demo-api/` — Java and Spring Boot mock API
 - `game/` — TypeScript and HTML Canvas browser game
 - `dashboard/` — React and Recharts administration dashboard
-- `bots/` — Playwright and k6 attack tools
+- `bots/` — bounded Playwright and k6 traffic simulations
 - `ml/` — Python XGBoost model and FastAPI service
 - `infra/` — Docker Compose and infrastructure configuration
 - `docs/` — project specification and reports
@@ -51,5 +51,18 @@ The escalation policy attaches a `PASS`, `CHALLENGE` (2 or 3 rounds), `THROTTLE`
 The challenge response points to the Match the Month canvas at `/_koi/`. Open it with the challenge ID from the `X-KoiKoi-Challenge` response header, for example `http://localhost:8080/_koi/?challengeId=<id>`. The game submits timestamped mouse, touch, or pen events to `POST /_koi/challenges/{id}/solve`; the gateway reproduces the round from its seed, checks the drag and timing, and advances the challenge in Redis. Each round has a 15-second server-side limit and three attempts. Solving all rounds returns a signed, IP/session-bound pass token, which the game retains in tab-scoped session storage as `koikoiPassToken`; send it as `X-KoiKoi-Token` on the next protected API request. The gateway accepts the token once and rejects expired, stolen, or reused tokens. Configure `KOIKOI_JWT_SECRET` to a unique random value outside this local demo. ML scoring remains a later stage. Build and test the frontend with `cd game`, `npm ci`, `npm test`, and `npm run build`. Docker builds the game assets into the gateway automatically.
 
 The read-only decision dashboard is served at `http://localhost:8080/dashboard/`. Enter the value of `KOIKOI_DASHBOARD_API_TOKEN` from your local environment to load aggregate totals and the 100 most recent decisions. The dashboard token is separate from the gateway's internal write token and remains only in browser memory; the dashboard API omits IP addresses and session/API-key fingerprints. Build and test it with `cd dashboard`, `npm ci`, `npm test`, and `npm run build`; Docker includes its built assets in the gateway image.
+
+## Local traffic simulations
+
+The TypeScript Playwright probe and bundled k6 smoke test exercise the local gateway only. From `bots/`, run `npm ci`, `npm test`, and `npm run build`. Then run `node src/traffic-simulator.ts burst 8` for a short repeated-path probe or `node src/traffic-simulator.ts paced 8` for a paced two-path probe. The simulator supports 1–12 sequential requests, stops on the first `403` or `429`, and reports status codes only; it never attempts to solve or bypass a challenge.
+
+Run the bundled k6 check from the repository root with Docker Desktop:
+
+```powershell
+$botDist = (Resolve-Path bots\dist).Path
+docker run --rm -v "${botDist}:/scripts" grafana/k6 run /scripts/k6-smoke.js
+```
+
+The k6 test is limited to one virtual user, ten iterations, and 15 seconds maximum; it also stops sending requests after the gateway escalates. Both tools reject non-loopback targets. The default gateway is `http://127.0.0.1:8080` for Playwright and `http://host.docker.internal:8080` for k6 in Docker. Traffic scores aggregate by client IP, so local runs can affect later requests from the same machine until the counter TTL expires.
 
 Stop the services with `docker compose -f infra/docker-compose.yml down`; add `-v` only when you intend to remove the local Redis and PostgreSQL data.

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Koi-Koi Gate
+    orgId: 1
+    folder: Koi-Koi
+    type: file
+    disableDeletion: false
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards

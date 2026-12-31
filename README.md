@@ -40,6 +40,15 @@ The gateway and demo API expose Spring Boot health, metrics, and Prometheus endp
 
 The gateway records `koikoi_gateway_decisions_total` with a `verdict` label for PASS, CHALLENGE, BLOCK, and THROTTLE decisions. These endpoints provide local JVM, HTTP, database, Redis, and gateway telemetry for bounded monitoring; do not expose them publicly without access controls.
 
+Stage 24 adds local Prometheus and Grafana services:
+
+- Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3000`
+- Provisioned dashboard: **Koi-Koi Gate Overview**
+- Grafana credentials: `admin` / `koikoi-local` from `.env.example`
+
+Prometheus scrapes gateway and demo API `/actuator/prometheus` endpoints every 15 seconds. Grafana is provisioned with that datasource and the local overview dashboard automatically. The services retain only local demo data; Prometheus keeps seven days and Grafana uses a named local volume.
+
 Then open `http://localhost:8080/api/v1/ping`. The gateway should return the demo API status and database readiness. The services are also available directly at `http://localhost:8081` (demo API), `http://localhost:8080/actuator/health` (gateway health), and `http://localhost:8081/actuator/health` (demo API health).
 
 The local mock API provides:

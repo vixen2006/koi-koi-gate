@@ -99,6 +99,30 @@ jobs:
           curl --fail --silent --show-error \
             --output demo-api-metrics.txt http://127.0.0.1:8081/actuator/prometheus
           grep -F 'jvm_memory_used_bytes' demo-api-metrics.txt
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error \
+              --output prometheus-health.txt http://127.0.0.1:9090/-/healthy; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then
+              echo "Prometheus did not become healthy" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          grep -F 'Prometheus Server is Healthy' prometheus-health.txt
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error \
+              --output grafana-health.json http://127.0.0.1:3000/api/health; then
+              break
+            fi
+            if [[ "$attempt" == 30 ]]; then
+              echo "Grafana did not become healthy" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          python -c 'import json; response=json.load(open("grafana-health.json")); assert response["database"] == "ok"'
 
           dashboard_api=http://127.0.0.1:8080/dashboard-api/decision-logs?limit=1
           unauthorized_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$dashboard_api")"

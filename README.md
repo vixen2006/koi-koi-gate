@@ -33,6 +33,13 @@ Start the gateway, demo API, Redis, and PostgreSQL:
 docker compose --env-file .env.example -f infra/docker-compose.yml up --build
 ```
 
+The gateway and demo API expose Spring Boot health, metrics, and Prometheus endpoints:
+
+- `http://localhost:8080/actuator/prometheus`
+- `http://localhost:8081/actuator/prometheus`
+
+The gateway records `koikoi_gateway_decisions_total` with a `verdict` label for PASS, CHALLENGE, BLOCK, and THROTTLE decisions. These endpoints provide local JVM, HTTP, database, Redis, and gateway telemetry for bounded monitoring; do not expose them publicly without access controls.
+
 Then open `http://localhost:8080/api/v1/ping`. The gateway should return the demo API status and database readiness. The services are also available directly at `http://localhost:8081` (demo API), `http://localhost:8080/actuator/health` (gateway health), and `http://localhost:8081/actuator/health` (demo API health).
 
 The local mock API provides:

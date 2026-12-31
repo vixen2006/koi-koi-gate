@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.koikoi.gateway.scoring.BotScore;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -45,6 +46,24 @@ class EscalationPolicyTest {
         assertThatThrownBy(() -> new EscalationPolicy(properties))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Escalation thresholds");
+    }
+
+    @Test
+    void recordsVerdictCountsInTheMeterRegistry() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        EscalationPolicy meterPolicy =
+                new EscalationPolicy(new EscalationPolicyProperties(), registry);
+
+        meterPolicy.decide(score(0.299));
+        meterPolicy.decide(score(0.299));
+        meterPolicy.decide(score(0.95));
+
+        assertThat(registry.find("koikoi_gateway_decisions_total")
+                .tag("verdict", "PASS")
+                .counter().count()).isEqualTo(2);
+        assertThat(registry.find("koikoi_gateway_decisions_total")
+                .tag("verdict", "THROTTLE")
+                .counter().count()).isEqualTo(1);
     }
 
     private static BotScore score(double score) {
